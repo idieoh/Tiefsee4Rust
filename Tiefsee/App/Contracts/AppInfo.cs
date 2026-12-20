@@ -1,6 +1,12 @@
 namespace Tiefsee;
 
 public class AppInfo {
+    /// <summary> 僅在配套建置中提供快速檢視器入口。 </summary>
+#if RUST_COMPANION
+    public bool rustCompanion => true;
+#else
+    public bool rustCompanion => false;
+#endif
     /// <summary> 窗識別碼 </summary>
     public string windowId { get; set; }
     /// <summary> 命令列參數 </summary>

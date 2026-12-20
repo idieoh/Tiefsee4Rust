@@ -704,7 +704,8 @@ public sealed class ImageProcessingTests {
             Assert.AreEqual(4, result.width);
             Assert.AreEqual(3, result.height);
             Assert.IsTrue(File.Exists(result.path));
-            using (var decoded = NetVips.Image.NewFromFile(result.path)) {
+            // 驗證實際輸出，但避免 libvips 的 operation cache 持有測試輸出檔的 Windows 控制代碼。
+            using (var decoded = NetVips.Image.NewFromBuffer(File.ReadAllBytes(result.path))) {
                 Assert.AreEqual(4, decoded.Width);
                 Assert.AreEqual(3, decoded.Height);
                 Assert.IsTrue(decoded.WriteToMemory<byte>().Length > 0);

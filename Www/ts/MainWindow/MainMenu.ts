@@ -1,3 +1,4 @@
+import { Toast } from "../Toast";
 import { Lib } from "../Lib";
 import { WebAPI } from "../WebAPI";
 import { MainWindow } from "./MainWindow";
@@ -191,6 +192,15 @@ export class MainMenu {
                 M.menu.close();
                 await M.script.open.openClipboard();
             })
+
+            dom.querySelector(".js-openInRust")?.addEventListener("click", async () => {
+                const file = getPath();
+                M.menu.close();
+                const path = await M.script.open.resolvePhysicalPath(file);
+                if (path && !await WV_Window.OpenInRustViewer(path)) {
+                    Toast.show(M.i18n.t("msg.fileReadFailed", { message: path }), 3000);
+                }
+            });
 
             // 另開視窗
             dom.querySelector(".js-openNewWindow")?.addEventListener("click", () => {

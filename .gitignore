@@ -9,6 +9,7 @@
 /Www/MainWindow.html
 /Www/SettingWindow.html
 /Www/rust/target
+/Www/wasm/
 
 /TiefseeAppPackager/Package.StoreAssociation.xml
 /TiefseeAppPackager/obj

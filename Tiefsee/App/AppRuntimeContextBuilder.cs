@@ -18,6 +18,13 @@ public sealed class AppRuntimeContextBuilder {
         string tempDirImgZoom = Path.Combine(Path.GetTempPath(), "Tiefsee\\ImgZoom");
         string tempDirWebFile = Path.Combine(KnownFolders.GetPath(KnownFolder.Downloads), "Tiefsee");
         string tempDirArchive = Path.Combine(Path.GetTempPath(), "Tiefsee\\Archives");
+#if RUST_COMPANION
+        string cache = Path.Combine(Path.GetTempPath(), "TiefseeRust", "Full");
+        tempDirImgProcessed = Path.Combine(cache, "ImgProcessed");
+        tempDirImgZoom = Path.Combine(cache, "ImgZoom");
+        tempDirArchive = Path.Combine(cache, "Archives");
+        tempDirWebFile = Path.Combine(KnownFolders.GetPath(KnownFolder.Downloads), "TiefseeRust");
+#endif
         bool isStoreApp = false;
         bool needReloadRuntimeStartIni = false;
 

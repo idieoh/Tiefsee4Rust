@@ -449,14 +449,14 @@ export const sw = {
                 "ja": "Tiefsee ウィンドウはそれぞれ新しいインスタンスであるため、起動速度が遅くなる",
             } satisfies LocalizedText),
             tooltip_2: ({
-                "zh-TW": "所有的 Tiefsee 共用同一個執行個體。只要 Tiefsee 的視窗尚未全部關閉，就能快速啟動 Tiefsee",
+                "zh-TW": "開啟的視窗共用同一個程序，能加快開啟其他視窗。關閉最後一個視窗時，程序就會結束。",
                 "zh-CN": "所有的 Tiefsee 共用同一个执行实例。只要 Tiefsee 的窗口尚未全部关闭，就能快速启动 Tiefsee",
                 "en": "All Tiefsee window share the same instances. As long as the Tiefsee window is not all closed, you can quickly startup Tiefsee",
                 "ru": "Все окна Tiefsee используют один экземпляр программы. Пока открыто хотя бы одно окно, новые окна запускаются быстрее.",
                 "ja": `すべての Tiefsee ウィンドウは同じインスタンスを共有しています。Tiefsee ウィンドウが閉じていない限り、Tiefsee を高速起動することができます`,
             } satisfies LocalizedText),
             tooltip_3: ({
-                "zh-TW": "所有視窗共用同一個執行個體。Tiefsee 會常駐在背景，隨時都能以極快的速度啟動",
+                "zh-TW": "關閉所有視窗後仍在背景執行，可繼續使用空白鍵或滑鼠中鍵快速預覽。",
                 "zh-CN": "所有窗口共用同一个执行实例。Tiefsee 会常驻在后台，随时都能以极快的速度启动",
                 "en": `All Tiefsee window share the same instances. Tiefsee will Running in the background, you can quickly startup Tiefsee at any time`,
                 "ru": "Все окна используют один экземпляр программы. Tiefsee остаётся работать в фоновом режиме, поэтому его можно быстро открыть в любое время.",

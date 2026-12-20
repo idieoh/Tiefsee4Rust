@@ -1,7 +1,7 @@
 #requires -Version 7.2
-param([Parameter(Mandatory)]$Packages)
+param([Parameter(Mandatory)]$Packages,[Parameter(Mandatory)][string]$Output)
 $ErrorActionPreference='Stop'
-$out = Join-Path $PSScriptRoot '..\dist\licenses'
+$out = $Output
 New-Item -ItemType Directory -Path $out -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\..\LICENSE') -Destination (Join-Path $out 'Tiefsee4-MIT.txt')
 $index = foreach ($pkg in ($Packages | Sort-Object name,version)) {

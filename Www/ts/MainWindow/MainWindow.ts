@@ -833,10 +833,12 @@ export class MainWindow {
             }
         }
 
-        /** 
-         * 初始 載入檔案
-         */
+        /** 初始載入檔案 */
         async function initLoad(args: string[], signal?: AbortSignal) {
+            // 只處理配套檢視器的固定導覽動作。路徑與動作分開，不執行任意快捷鍵或腳本。
+            const fromRust = baseWindow.appInfo.rustCompanion && args[0] === "--rust-view";
+            const view = fromRust ? args[1] : undefined;
+            if (fromRust) args = args.slice(2);
             // 一般開檔不傳 signal；QuickLook 傳入同一個工作階段的取消訊號。
             if (signal?.aborted) return;
             _msgbox.closeAll(); // 關閉所有訊息視窗
@@ -894,6 +896,24 @@ export class MainWindow {
                     Toast.show(_i18n.t("msg.fileReadFailed", { message: getExceptionMessage(error) }), 1000 * 3);
                 }
 
+            }
+
+            if (signal?.aborted) return;
+            switch (view) {
+                case "bulk": await _script.bulkView.show(); break;
+                case "info": _script.window.enabledMainExif(true); break;
+                case "panels":
+                    _script.window.enabledMainDirList(true);
+                    _script.window.enabledMainFileList(true);
+                    break;
+                case "favorites": await window.mainWindow.favorites.toggle(); break;
+                case "settings": await _script.setting.showSetting(); break;
+                case "search": _script.menu.showMenuImageSearch(); break;
+                case "sort": _script.menu.showMenuSort(); break;
+                case "copy": _script.menu.showMenuCopy(); break;
+                case "files": await _script.menu.showMenuFile(); break;
+                case "layout": _script.menu.showLayout(); break;
+                case "clipboard": await _script.open.openClipboard(); break;
             }
 
             // 在圖片載入完成後，更新「用其他APP開啟檔案」的列表

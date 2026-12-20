@@ -331,6 +331,25 @@ public class WindowWebViewBridge {
         return GetAppPath();
     }
 
+    /// <summary> 配套版只啟動同一套件內固定的 Rust 程式，路徑一律視為單一檔案參數。 </summary>
+    public bool OpenInRustViewer(string path) {
+#if RUST_COMPANION
+        if (!Path.IsPathFullyQualified(path) || !File.Exists(path)) return false;
+        var exe = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "TiefseeRust.exe"));
+        if (!File.Exists(exe)) return false;
+        var start = new ProcessStartInfo(exe) { UseShellExecute = false };
+        start.ArgumentList.Add("--native");
+        start.ArgumentList.Add(path);
+        try {
+            using var process = Process.Start(start);
+            return process != null;
+        }
+        catch (System.ComponentModel.Win32Exception) { return false; }
+#else
+        return false;
+#endif
+    }
+
     /// <summary>
     /// 取得命令列參數
     /// </summary>

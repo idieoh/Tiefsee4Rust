@@ -196,7 +196,7 @@ export function initResetSettings({ _config, _i18n, _defaultConfig, _msgbox, get
                 _config.settings = _defaultConfig;
 
                 // 啟動模式
-                Lib.setRadio("[name='radio-startType']", "3");
+                Lib.setRadio("[name='radio-startType']", baseWindow.appInfo.rustCompanion ? "2" : "3");
 
                 // Port
                 let text_startPort = getDom("#text-startPort") as HTMLInputElement;

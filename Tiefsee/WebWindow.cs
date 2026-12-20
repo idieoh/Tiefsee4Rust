@@ -309,6 +309,11 @@ public class WebWindow : FormNone {
                 "--msWebView2CancelInitialNavigation", // 取消 webview2 預設的導航行為
             };
 
+#if RUST_COMPANION
+            if (Environment.GetEnvironmentVariable("TIEFSEE_RUST_CPU") == "1") {
+                arguments.Add("--disable-gpu");
+            }
+#endif
 #if DEBUG
             // 僅供明確啟用的測試版連接 CDP；正式版不會編譯進遠端偵錯入口。
             if (Environment.GetEnvironmentVariable("TIEFSEE_ENABLE_TEST_CDP") == "1") {

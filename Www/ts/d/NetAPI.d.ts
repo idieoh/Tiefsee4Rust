@@ -122,6 +122,7 @@ interface WV_Window {
 
     /** 取得 Tiefsee.exe 的路徑 */
     GetTiefseePath(): string;
+    OpenInRustViewer(path: string): Promise<boolean>;
 
     /** 取得命令列參數 */
     GetArguments(): string[];
@@ -598,6 +599,7 @@ interface WV_Image {
 interface ImageBridge extends WV_Image { }
 
 interface AppInfo {
+    rustCompanion?: boolean;
 
     /** 視窗識別碼 */
     windowId: string;

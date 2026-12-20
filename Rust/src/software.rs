@@ -123,6 +123,9 @@ fn paint_image(buf: &mut [u32], s: &Scene<'_>, im: &RgbaImage) {
         _ => (r.x, r.y, r.w, r.h),
     };
     let [cx, cy] = v.center();
+    let [flip_x, flip_y] = v.flips;
+    let cx = if flip_x { v.screen[0] as f32 - cx } else { cx };
+    let cy = if flip_y { v.screen[1] as f32 - cy } else { cy };
     let [iw, ih] = v.rotated();
     let z = v.zoom as f64;
     let left = cx as f64 + (ox as f64 - iw as f64 * 0.5) * z;
@@ -176,7 +179,17 @@ fn paint_image(buf: &mut [u32], s: &Scene<'_>, im: &RgbaImage) {
             3 => (y, dw - 1 - x),
             _ => (x, y),
         };
-        let idx = (t + y0 + s.top) as usize * s.size[0] as usize + (u + x0) as usize;
+        let x = if flip_x {
+            v.screen[0] - 1 - u - x0
+        } else {
+            u + x0
+        };
+        let y = if flip_y {
+            v.screen[1] - 1 - t - y0
+        } else {
+            t + y0
+        };
+        let idx = (y + s.top) as usize * s.size[0] as usize + x as usize;
         if let Some(bg) = buf.get_mut(idx) {
             let a = p[3] as u32;
             let mix = |c: u8, shift: u32| {

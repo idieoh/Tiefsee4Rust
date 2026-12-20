@@ -70,6 +70,10 @@ fn software_settings_and_toggle() {
             animated: false,
             paused: false,
             settings,
+            menu: false,
+            native_only: false,
+            meta: None,
+            notice: "",
             note: "設定會自動儲存，下次開啟時沿用",
             cpu,
             software,
@@ -79,7 +83,7 @@ fn software_settings_and_toggle() {
             hq: true,
         };
         let mut action = None;
-        let out = ctx.run(input, |cx| action = panel.paint(cx));
+        let out = ctx.run(input, |cx| action = panel.paint(cx, None));
         {
             let screen = sw.paint(
                 &ctx,

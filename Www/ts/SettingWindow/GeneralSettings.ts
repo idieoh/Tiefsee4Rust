@@ -167,7 +167,7 @@ export async function initAutoStartSettings({ _i18n, _appInfo, _msgbox, getDom }
     } else {
 
         const startupPath = await WV_Path.GetFolderPathStartup();
-        const linkPath = Lib.combine([startupPath, "Tiefsee.lnk"]);
+        const linkPath = Lib.combine([startupPath, baseWindow.appInfo.rustCompanion ? "Tiefsee Rust.lnk" : "Tiefsee.lnk"]);
         const isAutoStart = await WV_File.Exists(linkPath);
         switch_autoStart.checked = isAutoStart;
 

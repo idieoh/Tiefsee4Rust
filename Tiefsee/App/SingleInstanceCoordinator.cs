@@ -66,6 +66,10 @@ public class SingleInstanceCoordinator {
                 try {
                     if (proc[i].Id == Process.GetCurrentProcess().Id)
                         continue;
+#if RUST_COMPANION
+                    // 相同程序名稱也可能是使用者安裝的另一份 Tiefsee。
+                    if (!string.Equals(proc[i].MainModule?.FileName, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)) continue;
+#endif
                     proc[i].Kill(); // 關閉執行中的程式
                 }
                 catch { }

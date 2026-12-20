@@ -1,4 +1,4 @@
-use crate::view::View;
+use crate::{companion::Page, view::View};
 use egui::{
     Align2, Button, Color32, FontId, Pos2, Rect, RichText, Stroke, TextureId, Ui, pos2, vec2,
 };
@@ -28,6 +28,19 @@ pub enum Action {
     Help,
     Settings,
     ToggleGpu,
+    Tools,
+    Details,
+    Gallery,
+    GallerySort,
+    GalleryLayout,
+    Pick(usize),
+    Dismiss,
+    Show(Page),
+    MirrorX,
+    MirrorY,
+    CounterClockwise,
+    ResetView,
+    Pin,
 }
 pub struct Panel<'a> {
     pub v: View,
@@ -40,6 +53,10 @@ pub struct Panel<'a> {
     pub animated: bool,
     pub paused: bool,
     pub settings: bool,
+    pub menu: bool,
+    pub native_only: bool,
+    pub meta: Option<&'a [(String, String)]>,
+    pub notice: &'a str,
     pub note: &'a str,
     pub cpu: bool,
     pub software: bool,
@@ -89,7 +106,11 @@ fn button(ui: &mut Ui, rect: Rect, s: &str, active: bool, tip: &str) -> bool {
     ui.put(rect, b).on_hover_text(tip).clicked()
 }
 impl Panel<'_> {
-    pub fn paint(&self, ctx: &egui::Context) -> Option<Action> {
+    pub fn paint(
+        &self,
+        ctx: &egui::Context,
+        mut browser: Option<(&mut crate::gallery::Gallery, &[std::path::PathBuf], usize)>,
+    ) -> Option<Action> {
         use Action::*;
         let mut action = None;
         egui::CentralPanel::default()
@@ -151,14 +172,18 @@ impl Panel<'_> {
                         ui,
                         c + vec2(0., 20.),
                         Align2::CENTER_CENTER,
-                        "將圖片拖曳到這裡，或按 O 選擇檔案",
+                        if self.native_only {
+                            "拖放圖片、資料夾或壓縮檔，或按 O 選擇檔案"
+                        } else {
+                            "拖放圖片、影片、文件或壓縮檔，或按 O 選擇檔案"
+                        },
                         16.,
                         MUTED,
                     );
                     if button(
                         ui,
                         Rect::from_center_size(c + vec2(0., 76.), vec2(146., 40.)),
-                        "開啟圖片",
+                        "開啟檔案",
                         true,
                         "O",
                     ) {
@@ -215,7 +240,38 @@ impl Panel<'_> {
                     add(12., 64., "開啟", Open, true, "開啟圖片  O");
                     add(84., 36., "←", Prev, false, "上一張  ←");
                     add(122., 36., "→", Next, false, "下一張  →");
-                    let x = w * 0.5 - 140.;
+                    add(164., 57., "功能", Tools, self.menu, "功能選單  M / 右鍵");
+                    if w >= 1070. || (w >= 900. && self.native_only) {
+                        add(
+                            if self.native_only { 226. } else { 314. },
+                            64.,
+                            "縮圖",
+                            Gallery,
+                            browser.as_ref().is_some_and(|(g, _, _)| g.visible),
+                            "快速瀏覽  G",
+                        );
+                    }
+                    if w >= 1070. && self.native_only {
+                        add(
+                            296.,
+                            88.,
+                            "圖片資訊",
+                            Details,
+                            self.meta.is_some(),
+                            "圖片資訊  I",
+                        );
+                    }
+                    if w >= 950. && !self.native_only {
+                        add(
+                            226.,
+                            82.,
+                            "完整介面",
+                            Show(Page::Full),
+                            false,
+                            "完整介面  F4",
+                        );
+                    }
+                    let x = (w * 0.5 - 140.).max(228.);
                     add(x, 32., "−", ZoomOut, false, "縮小  -");
                     add(
                         x + 34.,
@@ -285,9 +341,137 @@ impl Panel<'_> {
                         MUTED,
                     );
                 }
+                if let Some((g, files, pos)) = browser.as_mut()
+                    && g.visible
+                {
+                    action = g
+                        .paint(ui, canvas, files, *pos, self.native_only)
+                        .or(action);
+                }
+                if let Some(fields) = self.meta {
+                    let b = Rect::from_min_max(
+                        pos2(canvas.right() - 386., canvas.top() + 8.),
+                        canvas.max - vec2(8., 8.),
+                    );
+                    ui.painter().rect_filled(b, 7., PANEL);
+                    txt(
+                        ui,
+                        b.min + vec2(16., 24.),
+                        Align2::LEFT_CENTER,
+                        "圖片資訊",
+                        18.,
+                        WHITE,
+                    );
+                    if button(
+                        ui,
+                        Rect::from_min_size(b.min + vec2(320., 8.), vec2(42., 32.)),
+                        "×",
+                        false,
+                        "關閉  Esc",
+                    ) {
+                        action = Some(Details)
+                    }
+                    let body = Rect::from_min_max(b.min + vec2(16., 50.), b.max - vec2(14., 16.));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+                        ui.set_clip_rect(body);
+                        egui::ScrollArea::vertical()
+                            .id_salt("info-scroll")
+                            .show(ui, |ui| {
+                                if fields.is_empty() {
+                                    ui.label("讀取中…");
+                                }
+                                for (label, value) in fields {
+                                    ui.label(RichText::new(label).size(13.).color(ACCENT));
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(value).size(14.).color(WHITE),
+                                        )
+                                        .wrap()
+                                        .selectable(true),
+                                    );
+                                    ui.add_space(8.);
+                                }
+                            });
+                    });
+                }
+                if self.menu {
+                    let width = if self.native_only { 206. } else { 582. };
+                    let b = Rect::from_min_size(pos2(12., canvas.top() + 6.), vec2(width, 296.));
+                    ui.painter().rect_filled(b, 7., PANEL);
+                    ui.painter().rect_stroke(
+                        b,
+                        7.,
+                        Stroke::new(1.0_f32, Color32::from_white_alpha(51)),
+                        egui::StrokeKind::Inside,
+                    );
+                    let at = |x, y| b.min + vec2(x, y);
+                    for (i, label) in [
+                        "Rust 原生檢視",
+                        "進階瀏覽 · WebView2",
+                        "完整介面 · WebView2",
+                    ]
+                    .into_iter()
+                    .take(if self.native_only { 1 } else { 3 })
+                    .enumerate()
+                    {
+                        txt(
+                            ui,
+                            at(20. + i as f32 * 188., 23.),
+                            Align2::LEFT_CENTER,
+                            label,
+                            16.,
+                            ACCENT,
+                        );
+                    }
+                    let items = [
+                        ("水平翻轉  H", MirrorX, self.v.flips[0]),
+                        ("垂直翻轉  V", MirrorY, self.v.flips[1]),
+                        ("逆時針旋轉  L", CounterClockwise, false),
+                        ("重設變形", ResetView, false),
+                        ("視窗置頂", Pin, self.v.pinned),
+                        ("快速瀏覽  G", Gallery, false),
+                        ("圖片資訊  I", Details, false),
+                        ("檔案與資料夾面板", Show(Page::Panels), false),
+                        ("大量瀏覽", Show(Page::Bulk), false),
+                        ("進階資訊與 AI", Show(Page::Info), false),
+                        ("收藏", Show(Page::Favorites), false),
+                        ("檔案排序", Show(Page::Sort), false),
+                        ("解析多幀圖片", Show(Page::Frames), false),
+                        ("線上搜圖", Show(Page::Search), false),
+                        ("開啟完整介面  F4", Show(Page::Full), false),
+                        ("檔案操作  F2", Show(Page::Files), false),
+                        ("複製選單", Show(Page::Copy), false),
+                        ("載入剪貼簿", Show(Page::Clipboard), false),
+                        ("版面配置", Show(Page::Layout), false),
+                        ("所有設定", Show(Page::Settings), false),
+                        ("關閉選單  Esc", Tools, false),
+                    ];
+                    for (i, (label, cmd, selected)) in items
+                        .into_iter()
+                        .take(if self.native_only { 7 } else { 21 })
+                        .enumerate()
+                    {
+                        let rect = Rect::from_min_size(
+                            at(10. + 188. * (i / 7) as f32, 42. + 35. * (i % 7) as f32),
+                            vec2(180., 32.),
+                        );
+                        if button(ui, rect, label, selected, label) {
+                            action = Some(cmd)
+                        }
+                    }
+                }
+                if !self.notice.is_empty() {
+                    let rect =
+                        Rect::from_center_size(pos2(w * 0.5, h - BOTTOM - 27.), vec2(520., 40.));
+                    if button(ui, rect, self.notice, true, "關閉  Esc") {
+                        action = Some(Dismiss)
+                    }
+                }
                 if self.settings {
-                    let b =
-                        Rect::from_min_size(pos2(w - 368., canvas.top() + 12.), vec2(350., 176.));
+                    let b = Rect::from_min_size(
+                        pos2(w - 368., canvas.top() + 12.),
+                        vec2(350., if self.native_only { 176. } else { 220. }),
+                    );
                     ui.painter().rect_filled(b, 7., PANEL);
                     ui.painter().rect_stroke(
                         b,
@@ -356,6 +540,17 @@ impl Panel<'_> {
                     if toggle.clicked() {
                         action = Some(ToggleGpu)
                     }
+                    if !self.native_only
+                        && button(
+                            ui,
+                            Rect::from_min_size(at(16., 173.), vec2(318., 33.)),
+                            "開啟完整設定（WebView2）",
+                            false,
+                            "介面、快捷鍵、QuickLook、外掛",
+                        )
+                    {
+                        action = Some(Show(Page::Settings))
+                    }
                     let desc = if self.software && !self.cpu {
                         "GPU 啟動中，暫用 CPU 繪圖"
                     } else if self.cpu {
@@ -374,7 +569,7 @@ impl Panel<'_> {
                     );
                 }
                 if self.help {
-                    let b = Rect::from_center_size(canvas.center(), vec2(464., 252.));
+                    let b = Rect::from_center_size(canvas.center(), vec2(464., 300.));
                     ui.painter().rect_filled(b, 14., PANEL);
                     let a = b.left_top() + vec2(28., 26.);
                     txt(ui, a, Align2::LEFT_CENTER, "快捷鍵", 18., ACCENT);
@@ -385,6 +580,12 @@ impl Panel<'_> {
                         ("1   /   0   /   雙擊", "原始尺寸、符合視窗、切換"),
                         ("R   /   P   /   B", "旋轉、像素模式、切換背景"),
                         ("Space   /   F11", "暫停動畫、全螢幕"),
+                        if self.native_only {
+                            ("M   /   S   /   G   /   I", "功能、設定、縮圖、圖片資訊")
+                        } else {
+                            ("M   /   S   /   F4", "功能選單、設定、完整介面")
+                        },
+                        ("H   /   V   /   L", "水平翻轉、垂直翻轉、逆時針旋轉"),
                         ("F1   /   Esc", "切換提示、返回或關閉"),
                     ]
                     .iter()

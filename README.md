@@ -1,6 +1,8 @@
 ﻿English | [中文](README.zh_TW.md)
 
-[Rust viewer prototype for Windows · build and GPU settings (繁體中文)](Docs/zh-TW/rust-viewer.md)
+**Tiefsee4Rust** · [Native Windows viewer and build instructions (繁體中文)](Docs/zh-TW/rust-viewer.md)
+
+The default [Rust build](Rust/tools/build.ps1) runs without WebView2 or .NET. The optional compatibility build uses the original interface described below. Feature migration is in progress.
 
 <p align="center">
 <img width="120" align="center" src="Assets/tiefseeLogo.png">

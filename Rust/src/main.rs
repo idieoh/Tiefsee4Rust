@@ -1,12 +1,17 @@
 #![windows_subsystem = "windows"]
+mod archive;
+mod companion;
 mod decode;
+mod gallery;
 mod gpu;
+mod metadata;
 mod platform;
 mod settings;
 mod software;
 mod ui;
 mod view;
 
+use companion::Page;
 use decode::{Picture, Region};
 use gpu::Gpu;
 use std::{
@@ -27,6 +32,10 @@ use winit::{
 };
 
 enum Msg {
+    Folder(u64, Vec<PathBuf>),
+    Meta(u64, metadata::Fields),
+    Album(u64, Result<Arc<archive::Album>, String>),
+    Thumbnail(u64, usize, Option<image::RgbaImage>),
     Device(u64, wgpu::Instance),
     Ready(u64, Result<Box<Gpu>, String>),
     Loaded(u64, Result<Picture, String>),
@@ -35,6 +44,7 @@ enum Msg {
 }
 enum Work {
     Open(u64, PathBuf, bool),
+    Entry(u64, Arc<archive::Album>, usize),
     Crop(u64, PathBuf, Region),
 }
 fn worker(proxy: EventLoopProxy<Msg>) -> mpsc::Sender<Work> {
@@ -45,6 +55,23 @@ fn worker(proxy: EventLoopProxy<Msg>) -> mpsc::Sender<Work> {
                 job = newer
             }
             match job {
+                Work::Open(n, path, _) if path.is_dir() => {
+                    let _ = proxy.send_event(Msg::Folder(n, decode::siblings(&path)));
+                }
+                Work::Open(n, path, _) if archive::supported(&path) => {
+                    let album = std::panic::catch_unwind(|| archive::Album::open(&path))
+                        .map_err(|_| "壓縮檔無法讀取".to_owned())
+                        .and_then(|r| r.map(Arc::new).map_err(|e| e.to_string()));
+                    let _ = proxy.send_event(Msg::Album(n, album));
+                }
+                Work::Entry(n, album, i) => {
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        album.read(i, false)
+                    }))
+                    .map_err(|_| "圖片解碼失敗".to_owned())
+                    .and_then(|r| r.map_err(|e| e.to_string()));
+                    let _ = proxy.send_event(Msg::Loaded(n, result));
+                }
                 Work::Open(n, path, scan) => {
                     let result = std::panic::catch_unwind(|| decode::read(&path))
                         .map_err(|_| "圖片解碼失敗".to_owned())
@@ -70,6 +97,13 @@ struct App {
     window: Option<Arc<Window>>,
     software: software::Software,
     settings: bool,
+    menu: bool,
+    native_only: bool,
+    meta: Option<metadata::Fields>,
+    gallery: gallery::Gallery,
+    ctrl: bool,
+    dropped: Vec<PathBuf>,
+    notice: String,
     note: &'static str,
     ctx: egui::Context,
     ui: Option<egui_winit::State>,
@@ -78,6 +112,7 @@ struct App {
     cpu_only: bool,
     path: Option<PathBuf>,
     files: Vec<PathBuf>,
+    album: Option<Arc<archive::Album>>,
     pos: usize,
     generation: u64,
     picture: Option<Picture>,
@@ -108,6 +143,13 @@ impl App {
         Self {
             software: Default::default(),
             settings: false,
+            menu: false,
+            native_only: !companion::installed(),
+            meta: None,
+            gallery: Default::default(),
+            ctrl: false,
+            notice: String::new(),
+            dropped: Vec::new(),
             note: "設定會自動儲存，下次開啟時沿用",
             worker: worker(proxy.clone()),
             proxy,
@@ -120,6 +162,7 @@ impl App {
                 || (!settings::gpu() && std::env::var_os("TIEFSEE_BENCH").is_none()),
             path: None,
             files: vec![],
+            album: None,
             pos: 0,
             generation: 0,
             picture: None,
@@ -147,6 +190,7 @@ impl App {
         }
     }
     fn reset_ui(&mut self) {
+        self.gallery.reset();
         self.upload = true;
         self.software = Default::default();
         self.ctx = Default::default();
@@ -203,13 +247,67 @@ impl App {
                 .and_then(|p| p.file_name())
                 .map(|n| format!("{}    —    ", n.to_string_lossy()))
                 .unwrap_or_default();
+            let title = if self.album.is_some()
+                && let Some(label) = self.files.get(self.pos)
+            {
+                format!("{}    —    {title}", label.display())
+            } else {
+                title
+            };
             w.set_title(&format!(
                 "{title}Tiefsee Rust{}",
                 if self.cpu_only { "    ·    CPU" } else { "" }
             ));
         }
     }
+    fn selection(&mut self, files: Vec<PathBuf>) {
+        if files.len() == 1 {
+            self.open(files.into_iter().next().unwrap(), true);
+            return;
+        }
+        if files.is_empty() {
+            return;
+        }
+        if files.iter().all(|f| decode::supported(f) && !f.is_dir()) {
+            self.album = None;
+            self.gallery.reset();
+            self.files = files;
+            self.go(0);
+            self.gallery.toggle();
+        } else {
+            self.open_full(Page::Full, &files)
+        }
+    }
+    fn open_full(&mut self, page: Page, paths: &[PathBuf]) {
+        self.meta = None;
+        self.menu = false;
+        self.settings = false;
+        self.help = false;
+        if self.native_only {
+            self.notice = "此功能尚未移植到 Rust 原生版".into();
+            self.redraw();
+            return;
+        }
+        self.notice = match companion::launch(page, paths, self.cpu_only) {
+            Ok(()) => String::new(),
+            Err(e) => format!("{e}"),
+        };
+        self.redraw()
+    }
     fn open(&mut self, p: PathBuf, scan: bool) {
+        if scan && !companion::native(&p) {
+            self.open_full(Page::Full, &[p]);
+            return;
+        }
+        self.menu = false;
+        self.notice.clear();
+        self.meta = None;
+        self.settings = false;
+        self.gallery.visible = false;
+        if scan {
+            self.album = None;
+            self.gallery.reset()
+        }
         let p = std::path::absolute(&p).unwrap_or(p);
         self.generation += 1;
         self.message = "正在載入圖片…".into();
@@ -233,13 +331,23 @@ impl App {
         if let Some(g) = self.gpu.as_mut() {
             g.clear()
         }
-        let _ = self.worker.send(Work::Open(self.generation, p, scan));
+        let job = if let Some(album) = &self.album {
+            Work::Entry(self.generation, album.clone(), self.pos)
+        } else {
+            Work::Open(self.generation, p, scan)
+        };
+        let _ = self.worker.send(job);
         self.redraw()
     }
     fn go(&mut self, i: usize) {
         if let Some(p) = self.files.get(i).cloned() {
             self.pos = i;
-            self.open(p, false)
+            let source = if self.album.is_some() {
+                self.path.clone().unwrap()
+            } else {
+                p
+            };
+            self.open(source, false)
         }
     }
     fn changed(&mut self) {
@@ -315,9 +423,107 @@ impl App {
     fn action(&mut self, a: Action) {
         use Action::*;
         let w = self.window.as_ref().unwrap();
+        if !matches!(a, Gallery | GallerySort | GalleryLayout | Dismiss) {
+            self.gallery.visible = false;
+        }
+        if a != Details {
+            self.meta = None;
+        }
         match a {
+            Details => {
+                self.menu = false;
+                self.settings = false;
+                self.help = false;
+                self.drag = false;
+                if self.meta.take().is_none()
+                    && let Some(path) = self.path.clone()
+                {
+                    self.meta = Some(Vec::new());
+                    let source = self.album.clone();
+                    let i = self.pos;
+                    let proxy = self.proxy.clone();
+                    let generation = self.generation;
+                    thread::spawn(move || {
+                        let fields = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            if let Some(album) = source {
+                                let mut result =
+                                    vec![("壓縮檔".into(), path.display().to_string())];
+                                if let Ok(bytes) = album.bytes(i) {
+                                    result.extend(metadata::parse(&bytes));
+                                }
+                                result
+                            } else {
+                                metadata::file(&path)
+                            }
+                        }))
+                        .unwrap_or_else(|_| vec![("錯誤".into(), "讀取中繼資料失敗".into())]);
+                        let _ = proxy.send_event(Msg::Meta(generation, fields));
+                    });
+                }
+                self.redraw();
+                return;
+            }
+            Gallery | GallerySort | GalleryLayout => {
+                self.menu = false;
+                self.settings = false;
+                self.help = false;
+                self.drag = false;
+                match a {
+                    GallerySort => self.gallery.reverse(),
+                    GalleryLayout => self.gallery.layout(),
+                    _ => self.gallery.toggle(),
+                }
+                self.redraw();
+                return;
+            }
+            Pick(i) => {
+                self.go(i);
+                return;
+            }
+            Tools => {
+                self.menu = !self.menu;
+                self.settings = false;
+                self.help = false;
+                self.drag = false;
+                self.redraw();
+                return;
+            }
+            Dismiss => {
+                self.notice.clear();
+                self.redraw();
+                return;
+            }
+            Show(page) => {
+                let paths: Vec<_> = self.path.clone().into_iter().collect();
+                self.open_full(page, &paths);
+                return;
+            }
+            MirrorX | MirrorY => {
+                self.view.mirror(usize::from(a == MirrorY));
+                self.menu = false;
+            }
+            CounterClockwise => {
+                for _ in 0..3 {
+                    self.view.rotate()
+                }
+                self.menu = false;
+            }
+            ResetView => {
+                self.view.reset(self.view.image);
+                self.menu = false;
+            }
+            Pin => {
+                self.view.pinned = !self.view.pinned;
+                w.set_window_level(if self.view.pinned {
+                    winit::window::WindowLevel::AlwaysOnTop
+                } else {
+                    winit::window::WindowLevel::Normal
+                });
+                self.menu = false;
+            }
             Open => {
-                if let Some(p) = platform::choose(w) {
+                self.menu = false;
+                if let Some(p) = platform::choose(w, self.native_only) {
                     self.open(p, true)
                 }
                 return;
@@ -344,10 +550,12 @@ impl App {
             }
             Background => self.light = !self.light,
             Help => {
+                self.menu = false;
                 self.help = !self.help;
                 self.settings = false
             }
             Settings => {
+                self.menu = false;
                 self.settings = !self.settings;
                 self.help = false;
                 self.redraw();
@@ -378,7 +586,22 @@ impl App {
         use Action::{Help, Open, Pause};
         use KeyCode::*;
         let a = match k {
+            KeyV if self.ctrl => Show(Page::Clipboard),
+            KeyC if self.ctrl => Show(Page::Copy),
+            KeyO if self.ctrl => Open,
             KeyS => Settings,
+            KeyM => Tools,
+            KeyH => MirrorX,
+            KeyV => MirrorY,
+            KeyL => CounterClockwise,
+            KeyI => Details,
+            KeyG => Gallery,
+            F2 => Show(Page::Files),
+            F4 => Show(Page::Full),
+            Escape if !self.notice.is_empty() => Dismiss,
+            Escape if self.menu => Tools,
+            Escape if self.meta.is_some() => Details,
+            Escape if self.gallery.visible => Gallery,
             Escape if self.settings => Settings,
             Escape if self.help => Help,
             Escape if self.full => Full,
@@ -441,7 +664,12 @@ impl App {
         };
         let backend = self.gpu.as_ref().map_or("CPU", |g| g.name.as_str());
         let info = if let Some(p) = pic {
-            let ext = decode::ext(self.path.as_ref().unwrap()).to_uppercase();
+            let display_path = if self.album.is_some() {
+                &self.files[self.pos]
+            } else {
+                self.path.as_ref().unwrap()
+            };
+            let ext = decode::ext(display_path).to_uppercase();
             let badge = if p.limited {
                 "  ·  預覽"
             } else if self.detail.is_some() {
@@ -474,6 +702,10 @@ impl App {
             index,
             backend,
             settings: self.settings,
+            menu: self.menu,
+            native_only: self.native_only,
+            meta: self.meta.as_deref(),
+            notice: &self.notice,
             note: self.note,
             cpu: self.cpu_only,
             software: self.gpu.is_none(),
@@ -486,9 +718,11 @@ impl App {
         };
         let state = self.ui.as_mut().unwrap();
         let mut action = None;
-        let mut out = self
-            .ctx
-            .run(state.take_egui_input(&w), |ctx| action = panel.paint(ctx));
+        let mut out = self.ctx.run(state.take_egui_input(&w), |ctx| {
+            action = panel.paint(ctx, Some((&mut self.gallery, &self.files, self.pos)))
+        });
+        self.gallery
+            .schedule(&self.files, &self.proxy, self.album.as_ref());
         state.handle_platform_output(&w, std::mem::take(&mut out.platform_output));
         self.repaint = out
             .viewport_output
@@ -569,6 +803,35 @@ impl ApplicationHandler<Msg> for App {
     }
     fn user_event(&mut self, _: &ActiveEventLoop, msg: Msg) {
         match msg {
+            Msg::Meta(n, fields) if n == self.generation && self.meta.is_some() => {
+                self.meta = Some(fields)
+            }
+            Msg::Folder(n, files) if n == self.generation => {
+                if files.is_empty() {
+                    self.message = "資料夾中沒有支援的圖片".into()
+                } else {
+                    self.files = files;
+                    self.go(0);
+                    self.gallery.toggle();
+                }
+            }
+            Msg::Album(n, result) if n == self.generation => match result {
+                Ok(album) => {
+                    self.files = album.names();
+                    self.album = Some(album);
+                    self.go(0);
+                }
+                Err(e) => {
+                    self.message = if self.native_only {
+                        format!("無法預覽。{e}")
+                    } else {
+                        format!("無法預覽，按 F4 開啟完整介面。{e}")
+                    }
+                }
+            },
+            Msg::Thumbnail(epoch, index, image) => {
+                self.gallery.accept(&self.ctx, epoch, index, image)
+            }
             Msg::Device(epoch, instance) if epoch == self.epoch => {
                 // winit only exposes the Win32 window handle on the event loop thread.
                 let surface = instance.create_surface(self.window.as_ref().unwrap().clone());
@@ -638,7 +901,13 @@ impl ApplicationHandler<Msg> for App {
         }
         match event {
             WindowEvent::CloseRequested => el.exit(),
-            WindowEvent::DroppedFile(p) => self.open(p, true),
+            WindowEvent::DroppedFile(p) => self.dropped.push(p),
+            WindowEvent::ModifiersChanged(m) => self.ctrl = m.state().control_key(),
+            WindowEvent::MouseInput {
+                button: MouseButton::Right,
+                state: ElementState::Pressed,
+                ..
+            } => self.action(Action::Tools),
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 self.layout();
                 self.redraw()
@@ -667,7 +936,11 @@ impl ApplicationHandler<Msg> for App {
                 }
                 self.mouse = p;
             }
-            WindowEvent::Focused(false) | WindowEvent::CursorLeft { .. } => self.drag = false,
+            WindowEvent::Focused(false) => {
+                self.drag = false;
+                self.ctrl = false;
+            }
+            WindowEvent::CursorLeft { .. } => self.drag = false,
             WindowEvent::MouseInput {
                 button: MouseButton::Left,
                 state,
@@ -675,6 +948,9 @@ impl ApplicationHandler<Msg> for App {
             } => {
                 self.drag = state.is_pressed()
                     && !self.settings
+                    && !self.menu
+                    && !self.gallery.visible
+                    && self.meta.is_none()
                     && !self.help
                     && self.picture.is_some()
                     && self.mouse[1] >= 0.
@@ -697,7 +973,12 @@ impl ApplicationHandler<Msg> for App {
                 }
             }
             WindowEvent::MouseWheel { delta, .. }
-                if !self.settings && !self.help && self.picture.is_some() =>
+                if !self.settings
+                    && !self.menu
+                    && !self.gallery.visible
+                    && self.meta.is_none()
+                    && !self.help
+                    && self.picture.is_some() =>
             {
                 let by = match delta {
                     MouseScrollDelta::LineDelta(_, d) => d,
@@ -711,6 +992,10 @@ impl ApplicationHandler<Msg> for App {
         }
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if !self.dropped.is_empty() {
+            let files = std::mem::take(&mut self.dropped);
+            self.selection(files)
+        }
         let now = Instant::now();
         if self.idle.is_some_and(|t| now >= t) {
             self.refine()
@@ -737,7 +1022,12 @@ impl ApplicationHandler<Msg> for App {
     }
 }
 fn inspect(path: &Path) {
-    match decode::read(path) {
+    let result = if archive::supported(path) {
+        archive::Album::open(path).and_then(|a| a.read(0, false))
+    } else {
+        decode::read(path)
+    };
+    match result {
         Ok(i) => {
             let im = &i.frames[0].0;
             let c = im.get_pixel(im.width() / 2, im.height() / 2);
@@ -765,11 +1055,43 @@ fn main() -> anyhow::Result<()> {
         }
         return Ok(());
     }
+    let force_native = arg.as_deref() == Some(std::ffi::OsStr::new("--native"));
+    let page = arg.as_deref().and_then(Page::parse);
+    let files: Vec<_> = arg
+        .filter(|_| page.is_none() && !force_native)
+        .into_iter()
+        .chain(args)
+        .map(PathBuf::from)
+        .collect();
+    let mut notice = String::new();
+    if !force_native
+        && companion::installed()
+        && (page.is_some()
+            || (files.len() > 1 && !files.iter().all(|p| decode::supported(p) && !p.is_dir()))
+            || files.first().is_some_and(|p| !companion::native(p)))
+    {
+        match companion::launch(
+            page.unwrap_or(Page::Full),
+            &files,
+            std::env::var_os("TIEFSEE_CPU").is_some() || !settings::gpu(),
+        ) {
+            Ok(()) => return Ok(()),
+            Err(e) => notice = e.to_string(),
+        }
+    }
     let event_loop = EventLoop::<Msg>::with_user_event().build()?;
     let mut app = App::new(event_loop.create_proxy(), start);
-    if let Some(p) = arg {
-        app.open(p.into(), !app.benchmark)
+    app.native_only |= force_native;
+    if app.native_only && (page.is_some() || files.first().is_some_and(|f| !companion::native(f))) {
+        notice = "此功能尚未移植到 Rust 原生版".into()
     }
+    if files.len() > 1 && notice.is_empty() {
+        app.selection(files);
+        return event_loop.run_app(&mut app).map_err(Into::into);
+    } else if let Some(p) = files.into_iter().next().filter(|p| companion::native(p)) {
+        app.open(p, !app.benchmark)
+    }
+    app.notice = notice;
     event_loop.run_app(&mut app)?;
     Ok(())
 }

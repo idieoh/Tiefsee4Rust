@@ -94,6 +94,52 @@ fn limits() -> image::Limits {
     l.max_image_height = Some(131072);
     l
 }
+pub fn in_memory(bytes: &[u8], preview: bool) -> Result<Picture> {
+    use image::{
+        ImageFormat,
+        codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder},
+    };
+    let source = || std::io::Cursor::new(bytes);
+    let mut r = ImageReader::new(source()).with_guessed_format()?;
+    r.limits(limits());
+    let format = r.format();
+    let mut decoder = r.into_decoder()?;
+    let (w, h) = decoder.dimensions();
+    check_size(w, h)?;
+    if !preview {
+        match format {
+            Some(ImageFormat::Gif) => {
+                let mut d = GifDecoder::new(source())?;
+                d.set_limits(limits())?;
+                return animation(d);
+            }
+            Some(ImageFormat::WebP) => {
+                let mut d = WebPDecoder::new(source())?;
+                d.set_limits(limits())?;
+                if d.has_animation() {
+                    return animation(d);
+                }
+            }
+            Some(ImageFormat::Png) => {
+                let mut d = PngDecoder::new(source())?;
+                d.set_limits(limits())?;
+                if d.is_apng()? {
+                    return animation(d.apng()?);
+                }
+            }
+            _ => {}
+        }
+    }
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut im = DynamicImage::from_decoder(decoder)?;
+    im.apply_orientation(orientation);
+    if preview {
+        im = im.thumbnail(256, 256)
+    }
+    Ok(Picture::single(im.into_rgba8(), "archive"))
+}
 fn native(p: &Path, e: &str) -> Result<Picture> {
     use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
     let open = || File::open(p).map(BufReader::new);
@@ -414,9 +460,32 @@ pub fn read(path: &Path) -> Result<Picture> {
     }
     res
 }
+/// The gallery asks libvips for a bounded preview, without decoding an animation into memory.
+pub fn thumbnail(path: &Path) -> Option<RgbaImage> {
+    let mut pic = match ext(path).as_str() {
+        "svg" | "af" | "afdesign" | "afphoto" | "clip" | "wdp" | "hdp" | "jxr" => read(path),
+        _ => vips(path, 256).or_else(|_| {
+            let (w, h) = image::image_dimensions(path)?;
+            ensure!(u64::from(w) * u64::from(h) <= 8_388_608, "預覽尺寸過大");
+            let mut reader = ImageReader::open(path)?.with_guessed_format()?;
+            reader.limits(limits());
+            Ok(Picture::single(reader.decode()?.into_rgba8(), "image"))
+        }),
+    }
+    .ok()?;
+    let im = pic.frames.swap_remove(0).0;
+    Some(if im.width().max(im.height()) > 256 {
+        DynamicImage::ImageRgba8(im)
+            .thumbnail(256, 256)
+            .into_rgba8()
+    } else {
+        im
+    })
+}
 pub fn siblings(p: &Path) -> Vec<PathBuf> {
     let mut items = Vec::new();
-    if let Some(parent) = p.parent()
+    let folder = p.is_dir();
+    if let Some(parent) = if folder { Some(p) } else { p.parent() }
         && let Ok(entries) = std::fs::read_dir(parent)
     {
         for e in entries.flatten() {
@@ -426,7 +495,7 @@ pub fn siblings(p: &Path) -> Vec<PathBuf> {
             }
         }
     }
-    if !items.iter().any(|v| v == p) {
+    if !folder && !items.iter().any(|v| v == p) {
         items.push(p.to_owned());
     }
     items.sort_by_cached_key(|p| {

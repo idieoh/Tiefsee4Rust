@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([string]$Exe = "$PSScriptRoot\..\dist\TiefseeRust.exe")
+param([string]$Exe = "$PSScriptRoot\..\dist-native\TiefseeRust.exe")
 $ErrorActionPreference = 'Stop'
 $fixtureDir = Join-Path $PSScriptRoot '..\..\Tests\Tiefsee.Tests\TestData'
 $allow = (Get-Content -LiteralPath "$PSScriptRoot\..\..\Www\ts\Config.ts" -Raw -Encoding utf8 -ErrorAction Stop)

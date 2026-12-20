@@ -242,7 +242,7 @@ impl Gpu {
                 cx,
                 cy,
                 v.zoom,
-                v.turns as f32,
+                (v.turns | (u8::from(v.flips[0]) << 2) | (u8::from(v.flips[1]) << 3)) as f32,
                 iw as f32,
                 ih as f32,
                 r.x as f32,

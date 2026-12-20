@@ -268,6 +268,14 @@ export const menu = {
 
 
         //#region 下拉選單 檔案
+        openInRust: ({
+            "zh-TW": "用 Rust 快速檢視",
+            "zh-CN": "用 Rust 快速查看",
+            "en": "Open in Rust viewer",
+            "ru": "Открыть в просмотрщике Rust",
+            "ja": "Rust ビューアーで開く",
+        } satisfies LocalizedText),
+
         openNewWindow: ({
             "zh-TW": "另開視窗",
             "zh-CN": "另开窗口",

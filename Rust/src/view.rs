@@ -6,6 +6,8 @@ pub struct View {
     pub pan: [f32; 2],
     pub zoom: f32,
     pub turns: u8,
+    pub flips: [bool; 2],
+    pub pinned: bool,
     pub fit: bool,
     pub pixel: bool,
 }
@@ -17,6 +19,8 @@ impl Default for View {
             pan: [0.; 2],
             zoom: 1.,
             turns: 0,
+            flips: [false; 2],
+            pinned: false,
             fit: true,
             pixel: false,
         }
@@ -26,6 +30,7 @@ impl View {
     pub fn reset(&mut self, image: [u32; 2]) {
         self.image = image;
         self.turns = 0;
+        self.flips = [false; 2];
         self.autofit()
     }
     pub fn rotated(&self) -> [u32; 2] {
@@ -57,7 +62,12 @@ impl View {
         self.pan = [0.; 2];
         self.fit = false
     }
+    pub fn mirror(&mut self, axis: usize) {
+        self.flips[axis] = !self.flips[axis];
+        self.pan[axis] = -self.pan[axis];
+    }
     pub fn rotate(&mut self) {
+        self.flips.swap(0, 1);
         self.turns = (self.turns + 1) % 4;
         self.pan = [-self.pan[1], self.pan[0]];
         if self.fit {
@@ -96,7 +106,13 @@ impl View {
     }
     /// 原圖座標中的可見區，包含濾鏡與平移餘量。預覽與原圖共用同一個中心。
     pub fn region(&self) -> Option<Region> {
-        let [x, y] = self.pan;
+        let [mut x, mut y] = self.pan;
+        if self.flips[0] {
+            x = -x
+        }
+        if self.flips[1] {
+            y = -y
+        }
         let p = match self.turns {
             1 => [y, -x],
             2 => [-x, -y],

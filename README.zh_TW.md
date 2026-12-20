@@ -1,6 +1,8 @@
 ﻿﻿[English](README.md) | 中文
 
-[Windows Rust 看圖原型 · 建置、格式與 GPU 加速設定](Docs/zh-TW/rust-viewer.md)
+**Tiefsee4Rust** · [Windows 原生看圖程式、建置及移植進度](Docs/zh-TW/rust-viewer.md)
+
+預設的 [Rust 原生版](Rust/tools/build.ps1) 不需要 WebView2 或 .NET。下方是原版 Tiefsee 的功能與下載資訊，未移植的功能暫時由選用的相容版提供。
 
 <p align="center">
 <img width="120" align="center" src="Assets/tiefseeLogo.png">

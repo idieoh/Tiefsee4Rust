@@ -32,7 +32,10 @@ fn render(@builtin(global_invocation_id) id:vec3<u32>){
     let pos=vec2<i32>(id.xy);
     let p=view.center_zoom_turn;
     var d=(vec2<f32>(pos)+0.5-p.xy)/p.z;
-    switch u32(p.w) {
+    let flags=u32(p.w);
+    if (flags & 4u) != 0u { d.x = -d.x; }
+    if (flags & 8u) != 0u { d.y = -d.y; }
+    switch (flags & 3u) {
         case 1u:{d=vec2<f32>(d.y,-d.x);}
         case 2u:{d=-d;}
         case 3u:{d=vec2<f32>(-d.y,d.x);}

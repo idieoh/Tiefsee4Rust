@@ -1011,6 +1011,12 @@ export class ScriptMenu {
         let domOpenFileBox = domMenu.querySelector(".js-openFileBox") as HTMLElement; // 載入檔案
         const currentPath = path ?? this.M.fileLoad.getFilePath();
         this.updateFileFavoritesAction(domMenu, currentPath);
+        const rust = domMenu.querySelector<HTMLElement>(".js-openInRust");
+        if (rust) {
+            const ext = Lib.getExtension(currentPath ?? "").replace(".", "").toLowerCase();
+            const isPicture = ext === "cr3" || this.M.fileLoad.fileExtToGroupType(ext) === GroupType.img;
+            rust.style.display = baseWindow.appInfo.rustCompanion && type !== "dir" && isPicture ? "" : "none";
+        }
 
         if (path !== undefined) { // 指定路徑
             domMenu.setAttribute("data-path", path);

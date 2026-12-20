@@ -1,6 +1,6 @@
 # 來源與授權
 
-Rust 程式碼與上游專案共用根目錄的 [MIT 授權](../LICENSE)。本分支未修改上游 C# 和 TypeScript 程式。以下紀錄用於重建、檢視來源及追蹤本機使用的相依套件。
+Rust 程式碼與上游專案共用根目錄的 [MIT 授權](../LICENSE)。獨立原生建置不包含 .NET 或 WebView2。選用的相容模式會另外從本分支的 C# 和 TypeScript 建置。以下紀錄用於重建、檢視來源及追蹤本機使用的相依套件。
 
 ## 沿用的程式碼
 
@@ -14,6 +14,8 @@ Rust 程式碼與上游專案共用根目錄的 [MIT 授權](../LICENSE)。本�
 | 工作 | 主要來源 |
 |---|---|
 | 圖片解碼與動畫 | [image](https://github.com/image-rs/image)、[resvg](https://github.com/linebender/resvg) |
+| 壓縮檔預覽 | [zip](https://github.com/zip-rs/zip2)（MIT）、[sevenz-rust2](https://github.com/hasenbanck/sevenz-rust)（Apache-2.0） |
+| 圖片資訊 | [kamadak-exif](https://github.com/kamadak/exif-rs)（BSD-2-Clause）、[png](https://github.com/image-rs/image-png) |
 | CPU 縮放 | [fast_image_resize](https://github.com/Cykooz/fast_image_resize) |
 | 原生視窗、介面與 GPU | [winit](https://github.com/rust-windowing/winit)、[egui](https://github.com/emilk/egui)、[wgpu](https://github.com/gfx-rs/wgpu) |
 | Windows API、系統 WIC | [windows-rs](https://github.com/microsoft/windows-rs)。WIC 是 Windows 系統元件，沒有將其實作打包 |
