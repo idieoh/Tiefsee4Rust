@@ -49,7 +49,18 @@ function Test-Viewer([string]$File,[string]$Mode) {
         $err=$proc.StandardError.ReadToEndAsync()
         $timer=[Diagnostics.Stopwatch]::StartNew()
         while (!$proc.WaitForExit(15)) {
-            if ($timer.Elapsed.TotalSeconds -gt 30) {throw "Timed out: $Mode"}
+            if ($timer.Elapsed.TotalSeconds -gt 30) {
+                $proc.Refresh()
+                $state = "pid=$($proc.Id) cpu=$($proc.TotalProcessorTime) window=$($proc.MainWindowHandle)"
+                # This process runs a read-only fixture with no unsaved user state.
+                # Keep the output even when Windows does not deliver WM_CLOSE.
+                if (!$proc.HasExited) {
+                    [void]$proc.CloseMainWindow()
+                    if (!$proc.WaitForExit(2000)) { $proc.Kill() }
+                }
+                if (!$proc.WaitForExit(3000)) { throw "Timed out stopping $Mode $state" }
+                throw "Timed out: $Mode $state $($out.GetAwaiter().GetResult()) $($err.GetAwaiter().GetResult())"
+            }
             $proc.Refresh()
             try {foreach($m in $proc.Modules){[void]$seen.Add($m.ModuleName)}}
             catch {if (!$proc.HasExited){ throw }}
@@ -69,10 +80,18 @@ function Test-Viewer([string]$File,[string]$Mode) {
             if (!$seen.Count -or $text -notmatch '(GPU readback Ok|CPU readback Some)\(\[\d+, \d+, \d+, 255\]\)') {throw "No readback: $text"}
             if ($Mode -eq 'CPU' -and $text -match 'GPU ') {throw $text}
             $pixel = if ($File -eq $pdf) { '[0, 255, 0, 255]' } else { '[20, 200, 210, 255]' }
+            if ($File -eq $pdf -and $text -notmatch 'page 1 2400x1600') {throw "Unexpected page: $text"}
             if (!$text.Contains($pixel)) {throw "Unexpected pixel: $text"}
         }
         "$Mode $([IO.Path]::GetFileName($File)) | $($seen.Count) modules | $(($text.Trim() -split '\r?\n')[-1])"
-    } finally { $proc.Dispose() }
+    } finally {
+        try {
+            if (!$proc.HasExited) {
+                [void]$proc.CloseMainWindow()
+                if (!$proc.WaitForExit(2000)) { $proc.Kill() }
+            }
+        } finally { $proc.Dispose() }
+    }
 }
 $temp=Join-Path ([IO.Path]::GetTempPath()) ("Tiefsee-native-"+[guid]::NewGuid().ToString('N'))
 $zip="$temp.zip"

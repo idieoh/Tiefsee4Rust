@@ -1,4 +1,4 @@
-//! Fetch a pasted HTTPS image after user confirmation. No scripts or browser.
+//! Fetch a pasted or dropped HTTPS image after user confirmation. No scripts or browser.
 use crate::decode::{self, Picture};
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -29,11 +29,21 @@ impl Drop for Apartment {
         unsafe { RoUninitialize() }
     }
 }
+pub fn valid_link(url: &str) -> bool {
+    url.starts_with("https://")
+        && url.len() <= 16384
+        && !url.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || matches!(c,'\\'|'"'|'<'|'>'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+        })
+        && url[8..]
+            .split(['/', '?', '#'])
+            .next()
+            .is_some_and(|host| !host.is_empty() && host.len() <= 300 && !host.contains('@'))
+}
 fn address(url: &str) -> Result<(HSTRING, u16, HSTRING)> {
-    ensure!(
-        url.len() <= 16384 && !url.chars().any(char::is_control),
-        "網址格式錯誤"
-    );
+    ensure!(valid_link(url), "網址格式錯誤");
     let uri = Uri::CreateUri(&HSTRING::from(url))?;
     ensure!(
         uri.SchemeName()? == "https" && uri.Password()?.is_empty() && uri.UserName()?.is_empty(),

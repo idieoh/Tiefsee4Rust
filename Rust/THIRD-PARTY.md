@@ -22,6 +22,7 @@ Rust 程式碼與上游專案共用根目錄的 [MIT 授權](../LICENSE)。獨�
 | 設定與 AI 資訊 | [serde](https://github.com/serde-rs/serde)、[serde_json](https://github.com/serde-rs/json) |
 | 剪貼簿 | [arboard](https://github.com/1Password/arboard)、[clipboard-win 5.5.0](https://github.com/DoumanAsh/clipboard-win/tree/a71229f8eab05000491982a0e6b4b3e66b3e0c6c)。後者的 crate 未收錄授權檔，依該版本的 `.cargo_vcs_info.json` 取得 [BSL-1.0 原文](https://github.com/DoumanAsh/clipboard-win/blob/a71229f8eab05000491982a0e6b4b3e66b3e0c6c/LICENSE) 並隨程式附上 |
 | 媒體播放 | 透過 windows-rs 呼叫 [Windows MFPlay](https://learn.microsoft.com/windows/win32/medfound/getting-started-with-mfplay)，只載入系統元件 |
+| 系統字型唯讀映射 | [memmap2 0.9.12](https://github.com/RazrFalcon/memmap2-rs)（MIT 或 Apache-2.0） |
 | CPU 縮放 | [fast_image_resize](https://github.com/Cykooz/fast_image_resize) |
 | 原生視窗、介面與 GPU | [winit](https://github.com/rust-windowing/winit)、[egui](https://github.com/emilk/egui)、[wgpu](https://github.com/gfx-rs/wgpu) |
 | Windows API、系統 WIC 與 PDF | [windows-rs](https://github.com/microsoft/windows-rs)。WIC 和 [Windows.Data.Pdf](https://learn.microsoft.com/uwp/api/windows.data.pdf.pdfdocument) 由 Windows 提供，沒有將其實作打包。兩頁純色 PDF 測試樣本由本專案建立 |

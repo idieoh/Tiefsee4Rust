@@ -48,8 +48,8 @@ pub fn choose(w: &Window) -> Option<PathBuf> {
     let end = file.iter().position(|c| *c == 0)?;
     Some(PathBuf::from(OsString::from_wide(&file[..end])))
 }
-pub fn blit(window: &Window, screen: &[u32], size: [u32; 2]) {
-    let [w, h] = size;
+pub fn blit(window: &Window, screen: &[u32], w: u32, y: u32) {
+    let h = (screen.len() / w as usize) as u32;
     if w as usize * h as usize != screen.len() {
         return;
     }
@@ -70,7 +70,7 @@ pub fn blit(window: &Window, screen: &[u32], size: [u32; 2]) {
         SetDIBitsToDevice(
             dc,
             0,
-            0,
+            y as i32,
             w,
             h,
             0,
@@ -128,7 +128,7 @@ pub fn recycle(w: &Window, path: &std::path::Path) -> anyhow::Result<()> {
     };
     anyhow::ensure!(path.is_file() && !path.is_symlink(), "請選擇一般檔案");
     unsafe {
-        // winit initializes the UI thread's STA for drag and drop.
+        // The drop target shares the UI thread's OLE apartment.
         let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER)?;
         op.SetOwnerWindow(HWND(hwnd(w)))?;
         op.SetOperationFlags(FOFX_RECYCLEONDELETE | FOFX_ADDUNDORECORD | FOF_ALLOWUNDO)?;

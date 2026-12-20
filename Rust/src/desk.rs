@@ -108,11 +108,9 @@ impl Default for Prefs {
 }
 impl Prefs {
     fn file() -> Result<PathBuf> {
-        Ok(
-            PathBuf::from(std::env::var_os("LOCALAPPDATA").context("找不到設定目錄")?)
-                .join("TiefseeRust")
-                .join("preferences.json"),
-        )
+        Ok(crate::settings::directory()
+            .context("找不到設定目錄")?
+            .join("preferences.json"))
     }
     pub fn load() -> Self {
         Self::file()
@@ -221,7 +219,11 @@ pub struct Desk {
 impl Default for Desk {
     fn default() -> Self {
         Self {
-            prefs: Prefs::load(),
+            prefs: if std::env::var_os("TIEFSEE_BENCH").is_some() {
+                Prefs::default()
+            } else {
+                Prefs::load()
+            },
             group: "我的最愛".into(),
             tool: None,
             doc: None,

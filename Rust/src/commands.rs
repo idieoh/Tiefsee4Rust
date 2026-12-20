@@ -104,33 +104,7 @@ impl App {
         drop(cb);
         let text = text.trim().trim_matches('"');
         if text.starts_with("https://") {
-            let w = self.window.as_ref().unwrap();
-            ensure!(
-                text.len() <= 16384 && !text.chars().any(char::is_control),
-                "網址格式錯誤"
-            );
-            if !platform::confirm(
-                w,
-                &format!(
-                    "要連線讀取這張網路圖片嗎？\n{}",
-                    text.chars().take(340).collect::<String>()
-                ),
-            ) || !self.may_leave()
-            {
-                return Ok(());
-            }
-            self.clear_content();
-            self.notice = "正在下載圖片…".into();
-            let generation = self.generation;
-            let proxy = self.proxy.clone();
-            let url = text.to_owned();
-            std::thread::spawn(move || {
-                let result = std::panic::catch_unwind(|| crate::remote::fetch(&url))
-                    .map_err(|_| "圖片解析失敗".to_owned())
-                    .and_then(|r| r.map_err(|e| e.to_string()));
-                let _ = proxy.send_event(crate::Msg::Remote(generation, result));
-            });
-            return Ok(());
+            return self.receive(crate::incoming::Item::Link(text.to_owned()));
         }
         let path = PathBuf::from(text);
         ensure!(
@@ -138,6 +112,52 @@ impl App {
             "剪貼簿沒有可開啟的本機路徑"
         );
         self.open(path, true);
+        Ok(())
+    }
+    pub fn receive(&mut self, item: crate::incoming::Item) -> Result<()> {
+        use crate::incoming::Item;
+        match item {
+            Item::Files(files) => {
+                self.selection(files);
+                return Ok(());
+            }
+            Item::Link(ref url) => {
+                ensure!(crate::remote::valid_link(url), "網址格式錯誤");
+                let w = self.window.as_ref().context("找不到視窗")?;
+                let mut shown = url.chars().take(340).collect::<String>();
+                if shown.len() < url.len() {
+                    shown.push('…');
+                }
+                if !platform::confirm(w, &format!("要連線讀取這張網路圖片嗎？\n{shown}"))
+                {
+                    return Ok(());
+                }
+            }
+            Item::Png(_) => {}
+            Item::Unsupported => anyhow::bail!("拖放內容沒有可讀取的檔案、PNG 或 HTTPS 圖片網址"),
+        }
+        if !self.may_leave() {
+            return Ok(());
+        }
+        self.clear_content();
+        self.notice = if matches!(item, Item::Link(_)) {
+            "正在下載圖片…"
+        } else {
+            "正在載入…"
+        }
+        .into();
+        let generation = self.generation;
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let result = std::panic::catch_unwind(|| match item {
+                Item::Link(url) => crate::remote::fetch(&url),
+                Item::Png(bytes) => crate::decode::in_memory(&bytes, false),
+                _ => unreachable!(),
+            })
+            .map_err(|_| "圖片解析失敗".to_owned())
+            .and_then(|r| r.map_err(|e| e.to_string()));
+            let _ = proxy.send_event(crate::Msg::Remote(generation, result));
+        });
         Ok(())
     }
     fn clear_content(&mut self) {
@@ -258,6 +278,8 @@ impl App {
                     self.clear_content();
                     if let Some(next) = next {
                         self.open(next, true);
+                    } else if self.gpu_started {
+                        self.start_renderer();
                     }
                 }
             }

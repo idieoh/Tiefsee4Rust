@@ -71,20 +71,40 @@ pub struct Panel<'a> {
     pub help: bool,
     pub hq: bool,
 }
+fn system_font() -> Option<&'static [u8]> {
+    use std::{fs::File, os::windows::fs::OpenOptionsExt, sync::OnceLock};
+    // Keep one read-only mapping and guard it against writers for the entire
+    // process. FontData::from_owned otherwise copies the full TTC into FontVec.
+    static FONT: OnceLock<Option<(File, memmap2::Mmap)>> = OnceLock::new();
+    FONT.get_or_init(|| {
+        let win = std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into());
+        let dir = std::path::PathBuf::from(win).join("Fonts");
+        ["msjh.ttc", "msyh.ttc", "msgothic.ttc"]
+            .into_iter()
+            .find_map(|name| {
+                let file = File::options()
+                    .read(true)
+                    .share_mode(1 | 4)
+                    .open(dir.join(name))
+                    .ok()?;
+                // FILE_SHARE_READ | FILE_SHARE_DELETE allows font replacement, but
+                // no in-place writes to the open file backing this immutable slice.
+                let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
+                Some((file, map))
+            })
+    })
+    .as_ref()
+    .map(|(_, m)| &m[..])
+}
 pub fn fonts(ctx: &egui::Context) {
     let mut f = egui::FontDefinitions::default();
-    let win = std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into());
-    let dir = std::path::PathBuf::from(win).join("Fonts");
-    for filename in ["msjh.ttc", "msyh.ttc", "msgothic.ttc"] {
-        if let Ok(b) = std::fs::read(dir.join(filename)) {
-            f.font_data
-                .insert("cjk".into(), egui::FontData::from_owned(b).into());
-            f.families
-                .get_mut(&egui::FontFamily::Proportional)
-                .unwrap()
-                .push("cjk".into());
-            break;
-        }
+    if let Some(b) = system_font() {
+        f.font_data
+            .insert("cjk".into(), egui::FontData::from_static(b).into());
+        f.families
+            .get_mut(&egui::FontFamily::Proportional)
+            .unwrap()
+            .push("cjk".into());
     }
     ctx.set_fonts(f);
     ctx.style_mut(|s| {
@@ -657,7 +677,9 @@ impl Panel<'_> {
                                 }
                             });
                     });
-                    let desc = if self.software && !self.cpu {
+                    let desc = if self.software && !self.cpu && self.texture.is_none() {
+                        tr("開啟圖片時啟用 GPU")
+                    } else if self.software && !self.cpu {
                         tr("GPU 啟動中，暫用 CPU 繪圖")
                     } else if self.cpu {
                         tr("已關閉，使用 CPU 繪圖和縮放")

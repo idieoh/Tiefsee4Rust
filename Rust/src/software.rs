@@ -40,12 +40,24 @@ impl Software {
     pub fn invalidate(&mut self) {
         self.cached = None
     }
+    #[cfg(test)]
     pub fn paint(
         &mut self,
         ctx: &egui::Context,
         out: egui::FullOutput,
         scene: Scene<'_>,
-    ) -> &[u32] {
+    ) -> Vec<u32> {
+        let mut pixels = Vec::new();
+        self.render(ctx, out, scene, |_, strip| pixels.extend_from_slice(strip));
+        pixels
+    }
+    pub fn render(
+        &mut self,
+        ctx: &egui::Context,
+        out: egui::FullOutput,
+        scene: Scene<'_>,
+        mut present: impl FnMut(u32, &[u32]),
+    ) {
         let [w, h] = scene.size;
         let key = (
             scene.view,
@@ -55,19 +67,27 @@ impl Software {
             scene.top,
             scene.size,
         );
-        if self.cached != Some(key) {
-            self.backing.resize(w as usize * h as usize, 0);
-            self.backing.fill(if scene.light && scene.source.is_some() {
-                0xe2e7ed
-            } else {
-                0x111419
-            });
-            if let Some(img) = scene.source {
-                paint_image(&mut self.backing, &scene, img)
+        let rows = if let Some(img) = scene.source {
+            if self.cached != Some(key) {
+                self.backing.resize(w as usize * h as usize, 0);
+                self.backing
+                    .fill(if scene.light { 0xe2e7ed } else { 0x111419 });
+                paint_image(&mut self.backing, &scene, img);
+                self.cached = Some(key);
             }
-            self.cached = Some(key);
-        }
-        self.screen.clone_from(&self.backing);
+            self.screen.clone_from(&self.backing);
+            h
+        } else {
+            // A window with no picture has no photo to cache. Paint it in
+            // horizontal strips so a 4K desktop doesn't need two 32 MiB frames.
+            self.cached = None;
+            self.backing = Vec::new();
+            let rows = (128 * 1024 / w.max(1)).clamp(1, 128);
+            if self.screen.capacity() > 2 * (128 * 1024) {
+                self.screen = Vec::new();
+            }
+            rows
+        };
         for (id, delta) in out.textures_delta.set {
             let egui::ImageData::Color(img) = delta.image;
             if let Some([left, top]) = delta.pos {
@@ -84,33 +104,51 @@ impl Software {
             }
         }
         let dpi = out.pixels_per_point;
-        for job in ctx.tessellate(out.shapes, dpi) {
-            let Primitive::Mesh(mesh) = job.primitive else {
-                continue;
-            };
-            let Some(atlas) = self.atlas.get(&mesh.texture_id) else {
-                continue;
-            };
-            let clip = job.clip_rect;
-            let bounds = [
-                (clip.left() * dpi).round() as usize,
-                (clip.top() * dpi).round() as usize,
-                ((clip.right() * dpi).round() as usize).min(w as usize),
-                ((clip.bottom() * dpi).round() as usize).min(h as usize),
-            ];
-            for t in mesh.indices.as_chunks::<3>().0 {
-                let tri = [t[0], t[1], t[2]].map(|i| {
-                    let mut v = mesh.vertices[i as usize];
-                    v.pos = egui::pos2(v.pos.x * dpi, v.pos.y * dpi);
-                    v
-                });
-                triangle(&mut self.screen, w as usize, atlas, bounds, tri);
+        let jobs = ctx.tessellate(out.shapes, dpi);
+        for first in (0..h).step_by(rows.max(1) as usize) {
+            let end = (first + rows).min(h);
+            if scene.source.is_none() {
+                self.screen.resize((end - first) as usize * w as usize, 0);
+                self.screen.fill(0x111419);
             }
+            for job in &jobs {
+                let Primitive::Mesh(mesh) = &job.primitive else {
+                    continue;
+                };
+                let Some(atlas) = self.atlas.get(&mesh.texture_id) else {
+                    continue;
+                };
+                let clip = job.clip_rect;
+                let bounds = [
+                    (clip.left() * dpi).round() as usize,
+                    ((clip.top() * dpi).round() as usize).max(first as usize),
+                    ((clip.right() * dpi).round() as usize).min(w as usize),
+                    ((clip.bottom() * dpi).round() as usize).min(end as usize),
+                ];
+                if bounds[1] >= bounds[3] {
+                    continue;
+                }
+                for t in mesh.indices.as_chunks::<3>().0 {
+                    let tri = [t[0], t[1], t[2]].map(|i| {
+                        let mut v = mesh.vertices[i as usize];
+                        v.pos = egui::pos2(v.pos.x * dpi, v.pos.y * dpi);
+                        v
+                    });
+                    triangle(
+                        &mut self.screen,
+                        w as usize,
+                        atlas,
+                        bounds,
+                        tri,
+                        first as usize,
+                    );
+                }
+            }
+            present(first, &self.screen);
         }
         for id in out.textures_delta.free {
             self.atlas.remove(&id);
         }
-        &self.screen
     }
 }
 fn paint_image(buf: &mut [u32], s: &Scene<'_>, im: &RgbaImage) {
@@ -207,6 +245,7 @@ fn triangle(
     tex: &ColorImage,
     clip: [usize; 4],
     [a, b, c]: [Vertex; 3],
+    first: usize,
 ) {
     let ab = b.pos - a.pos;
     let ac = c.pos - a.pos;
@@ -234,7 +273,7 @@ fn triangle(
             if u < -1e-5 || v < -1e-5 || w < -1e-5 {
                 continue;
             }
-            let px = &mut buf[y * stride + x];
+            let px = &mut buf[(y - first) * stride + x];
             if solid {
                 *px = rgb(a.color);
                 continue;
@@ -259,6 +298,58 @@ fn triangle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn empty_window_paints_across_strips_without_full_screen_buffers() {
+        let ctx = egui::Context::default();
+        let mut sw = Software::default();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(3840., 2160.),
+            )),
+            ..Default::default()
+        };
+        let out = ctx.run(input, |ctx| {
+            ctx.debug_painter().rect_filled(
+                egui::Rect::from_min_max(egui::pos2(8., 10.), egui::pos2(16., 2150.)),
+                0.,
+                Color32::from_rgb(0, 200, 255),
+            );
+        });
+        let mut written = 0usize;
+        sw.render(
+            &ctx,
+            out,
+            Scene {
+                view: View::default(),
+                top: 52,
+                size: [3840, 2160],
+                light: false,
+                hq: true,
+                region: None,
+                source: None,
+            },
+            |first, strip| {
+                assert_eq!(first as usize, written);
+                assert!(strip.len() <= 128 * 1024);
+                for row in strip.chunks(3840) {
+                    assert_eq!(row[22], 0x111419);
+                    assert_eq!(
+                        row[12],
+                        if (10..2150).contains(&written) {
+                            0x00c8ff
+                        } else {
+                            0x111419
+                        }
+                    );
+                    written += 1;
+                }
+            },
+        );
+        assert_eq!(written, 2160);
+        assert!(sw.backing.is_empty());
+        assert!(sw.screen.capacity() <= 128 * 1024);
+    }
     #[test]
     fn cpu_rotation() {
         let im = RgbaImage::from_raw(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).unwrap();

@@ -113,11 +113,11 @@ impl Preview {
         if self.child {
             return unsafe { GetAsyncKeyState(VK_SPACE.0 as i32) >= 0 };
         }
-        // One open viewer handles Explorer preview per user. The OS releases
+        // One open viewer handles Explorer preview per profile. The OS releases
         // the file lock when the owner window closes, including after a crash.
         if self.owner.is_none() {
-            self.owner = std::env::var_os("LOCALAPPDATA").and_then(|dir| {
-                let path = PathBuf::from(dir).join("TiefseeRust").join("preview.lock");
+            self.owner = crate::settings::directory().and_then(|dir| {
+                let path = dir.join("preview.lock");
                 let f = std::fs::OpenOptions::new()
                     .create(true)
                     .truncate(false)

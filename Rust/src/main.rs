@@ -8,6 +8,7 @@ mod document;
 mod gallery;
 mod gpu;
 mod icons;
+mod incoming;
 mod language;
 mod metadata;
 mod pdf;
@@ -41,6 +42,7 @@ use winit::{
 };
 
 enum Msg {
+    Drop(incoming::Item),
     Document(u64, Result<document::Document, String>),
     Video(u64),
     Remote(u64, Result<Picture, String>),
@@ -115,6 +117,7 @@ fn worker(proxy: EventLoopProxy<Msg>) -> mpsc::Sender<Work> {
 struct App {
     proxy: EventLoopProxy<Msg>,
     worker: mpsc::Sender<Work>,
+    drop_target: Option<incoming::Registration>,
     window: Option<Arc<Window>>,
     software: software::Software,
     settings: bool,
@@ -124,7 +127,6 @@ struct App {
     meta: Option<metadata::Fields>,
     gallery: gallery::Gallery,
     ctrl: bool,
-    dropped: Vec<PathBuf>,
     notice: String,
     note: &'static str,
     ctx: egui::Context,
@@ -132,6 +134,7 @@ struct App {
     epoch: u64,
     gpu: Option<Box<Gpu>>,
     cpu_only: bool,
+    gpu_started: bool,
     path: Option<PathBuf>,
     files: Vec<PathBuf>,
     album: Option<Arc<archive::Album>>,
@@ -182,7 +185,7 @@ impl App {
             gallery,
             ctrl: false,
             notice: String::new(),
-            dropped: Vec::new(),
+            drop_target: None,
             note: "設定會自動儲存，下次開啟時沿用",
             worker: worker(proxy.clone()),
             proxy,
@@ -191,8 +194,9 @@ impl App {
             ui: None,
             epoch: 0,
             gpu: None,
+            gpu_started: false,
             cpu_only: std::env::var_os("TIEFSEE_CPU").is_some()
-                || (!settings::gpu() && std::env::var_os("TIEFSEE_BENCH").is_none()),
+                || (std::env::var_os("TIEFSEE_BENCH").is_none() && !settings::gpu()),
             path: None,
             files: vec![],
             album: None,
@@ -240,10 +244,16 @@ impl App {
     }
     fn start_renderer(&mut self) {
         self.epoch += 1;
-        let epoch = self.epoch;
         self.gpu = None;
+        self.gpu_started = false;
         self.reset_ui();
-        if !self.cpu_only {
+        self.title();
+        self.changed();
+    }
+    fn start_gpu_for_image(&mut self) {
+        if self.picture.is_some() && !self.cpu_only && !self.gpu_started {
+            self.gpu_started = true;
+            let epoch = self.epoch;
             let proxy = self.proxy.clone();
             thread::spawn(move || {
                 let result = std::panic::catch_unwind(Gpu::instance);
@@ -253,8 +263,6 @@ impl App {
                 });
             });
         }
-        self.title();
-        self.changed();
     }
     fn fail_gpu(&mut self, err: &str) {
         self.log(err);
@@ -773,6 +781,7 @@ impl App {
         if s.width == 0 || s.height == 0 {
             return;
         }
+        self.start_gpu_for_image();
         let pic = self.picture.as_ref();
         let img = pic.map(|p| &p.frames[self.frame].0);
         let animated = pic.is_some_and(|p| p.frames.len() > 1);
@@ -906,7 +915,7 @@ impl App {
                 return;
             }
         } else {
-            let frame = self.software.paint(
+            self.software.render(
                 &self.ctx,
                 out,
                 software::Scene {
@@ -918,8 +927,8 @@ impl App {
                     top,
                     size,
                 },
+                |y, frame| platform::blit(&w, frame, s.width, y),
             );
-            platform::blit(&w, frame, size);
         }
         if self.benchmark
             && let Some(v) = &self.desk.video
@@ -979,8 +988,10 @@ impl ApplicationHandler<Msg> for App {
         if self.window.is_some() {
             return;
         }
+        use winit::platform::windows::WindowAttributesExtWindows;
         let attr = Window::default_attributes()
-            .with_active(!self.quick.child)
+            .with_drag_and_drop(false)
+            .with_active(!self.quick.child && !self.benchmark)
             .with_window_level(if self.quick.child {
                 winit::window::WindowLevel::AlwaysOnTop
             } else {
@@ -992,6 +1003,15 @@ impl ApplicationHandler<Msg> for App {
             .with_inner_size(LogicalSize::new(1120., 760.))
             .with_min_inner_size(LogicalSize::new(690., 400.));
         let w = Arc::new(el.create_window(attr).unwrap());
+        if !self.quick.child && !self.benchmark {
+            let proxy = self.proxy.clone();
+            match incoming::Registration::new(&w, move |item| {
+                proxy.send_event(Msg::Drop(item)).is_ok()
+            }) {
+                Ok(target) => self.drop_target = Some(target),
+                Err(e) => self.notice = format!("無法啟用拖放。{e}"),
+            }
+        }
         self.window = Some(w.clone());
         self.title();
         self.layout();
@@ -1001,6 +1021,11 @@ impl ApplicationHandler<Msg> for App {
     }
     fn user_event(&mut self, _: &ActiveEventLoop, msg: Msg) {
         match msg {
+            Msg::Drop(item) if !self.quick.child => {
+                if let Err(e) = self.receive(item) {
+                    self.notice = e.to_string();
+                }
+            }
             Msg::Remote(n, r) if n == self.generation => {
                 self.notice.clear();
                 match r {
@@ -1078,6 +1103,14 @@ impl ApplicationHandler<Msg> for App {
             Msg::Ready(epoch, Err(e)) if epoch == self.epoch => self.fail_gpu(&e),
             Msg::Loaded(n, r) if n == self.generation => match r {
                 Ok(pic) => {
+                    if self.benchmark && self.album.is_some() {
+                        self.log(&format!(
+                            "page {} {}x{}",
+                            self.pos + 1,
+                            pic.size[0],
+                            pic.size[1]
+                        ));
+                    }
                     self.log("decode");
                     self.view.reset(pic.size);
                     self.picture = Some(pic);
@@ -1107,6 +1140,19 @@ impl ApplicationHandler<Msg> for App {
         self.redraw()
     }
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        // Sample the requested frame without taking keyboard focus or letting
+        // incidental desktop input change the page, open dialogs or edit data.
+        if self.benchmark
+            && !matches!(
+                event,
+                WindowEvent::CloseRequested
+                    | WindowEvent::RedrawRequested
+                    | WindowEvent::Resized(_)
+                    | WindowEvent::ScaleFactorChanged { .. }
+            )
+        {
+            return;
+        }
         let w = self.window.as_ref().unwrap();
         let top = if self.full {
             0.
@@ -1124,7 +1170,6 @@ impl ApplicationHandler<Msg> for App {
                     el.exit()
                 }
             }
-            WindowEvent::DroppedFile(p) => self.dropped.push(p),
             WindowEvent::ModifiersChanged(m) => self.ctrl = m.state().control_key(),
             WindowEvent::MouseInput {
                 button: MouseButton::Right,
@@ -1244,13 +1289,6 @@ impl ApplicationHandler<Msg> for App {
         }
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
-        if self.quick.child {
-            self.dropped.clear()
-        }
-        if !self.dropped.is_empty() {
-            let files = std::mem::take(&mut self.dropped);
-            self.selection(files)
-        }
         let now = Instant::now();
         if self.idle.is_some_and(|t| now >= t) {
             self.refine()
@@ -1349,6 +1387,7 @@ fn main() -> anyhow::Result<()> {
         .chain(args)
         .map(PathBuf::from)
         .collect();
+    let _ole = incoming::Apartment::init()?;
     let event_loop = EventLoop::<Msg>::with_user_event().build()?;
     let mut app = App::new(event_loop.create_proxy(), start);
     app.quick.child = quick;
