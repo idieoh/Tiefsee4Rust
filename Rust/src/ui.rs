@@ -173,7 +173,7 @@ impl Panel<'_> {
                         c + vec2(0., 20.),
                         Align2::CENTER_CENTER,
                         if self.native_only {
-                            "拖放圖片、資料夾或壓縮檔，或按 O 選擇檔案"
+                            "拖放圖片、PDF、資料夾或壓縮檔，或按 O 選擇檔案"
                         } else {
                             "拖放圖片、影片、文件或壓縮檔，或按 O 選擇檔案"
                         },
@@ -210,7 +210,7 @@ impl Panel<'_> {
                         ui,
                         rect.center() + vec2(0., 17.),
                         Align2::CENTER_CENTER,
-                        "O  開啟圖片       ←  →  切換檔案",
+                        "O  開啟檔案       ←  →  切換檔案",
                         13.,
                         MUTED,
                     );
@@ -237,7 +237,7 @@ impl Panel<'_> {
                             action = Some(a)
                         }
                     };
-                    add(12., 64., "開啟", Open, true, "開啟圖片  O");
+                    add(12., 64., "開啟", Open, true, "開啟檔案  O");
                     add(84., 36., "←", Prev, false, "上一張  ←");
                     add(122., 36., "→", Next, false, "下一張  →");
                     add(164., 57., "功能", Tools, self.menu, "功能選單  M / 右鍵");
@@ -574,7 +574,7 @@ impl Panel<'_> {
                     let a = b.left_top() + vec2(28., 26.);
                     txt(ui, a, Align2::LEFT_CENTER, "快捷鍵", 18., ACCENT);
                     for (i, (k, t)) in [
-                        ("O   /   拖放", "開啟圖片"),
+                        ("O   /   拖放", "開啟檔案"),
                         ("←  →   /   Home  End", "切換圖片、跳到首尾"),
                         ("滾輪   /   左鍵拖曳", "以游標為中心縮放、平移"),
                         ("1   /   0   /   雙擊", "原始尺寸、符合視窗、切換"),

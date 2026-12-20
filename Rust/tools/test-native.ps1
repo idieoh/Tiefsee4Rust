@@ -1,17 +1,21 @@
-#requires -Version 7.2
+#requires -Version 5.1
 # Checks the standalone folder without starting any compatibility components.
 [CmdletBinding()]
-param([string]$Directory = "$PSScriptRoot\..\dist-native", [switch]$Gui)
+param([string]$Directory, [switch]$Gui, [switch]$Portable)
 $ErrorActionPreference = 'Stop'
+if (!$Directory) { $Directory = Join-Path $PSScriptRoot '..\dist-native' }
 $root = (Resolve-Path -LiteralPath $Directory).Path
 $exe = (Resolve-Path -LiteralPath (Join-Path $root 'TiefseeRust.exe')).Path
-$fixtures = (Resolve-Path -LiteralPath "$PSScriptRoot\..\..\Tests\Tiefsee.Tests\TestData").Path
+$fixtures = if ($Portable) { "$PSScriptRoot\..\tests" } else { "$PSScriptRoot\..\..\Tests\Tiefsee.Tests\TestData" }
+$pdf = (Resolve-Path -LiteralPath "$PSScriptRoot\..\tests\pages.pdf").Path
 $forbidden = '^(msedgewebview2|WebView2Loader|Microsoft\.Web\.WebView2.*|coreclr|mscoree|hostfxr|Tiefsee)\.(dll|exe)$'
 $blocked = @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object Name -Match $forbidden)
 if ($blocked.Count -or (Test-Path -LiteralPath (Join-Path $root 'full'))) {throw 'Unexpected companion, CLR or WebView components'}
-$tree = cargo tree --manifest-path "$PSScriptRoot\..\Cargo.toml" --locked --offline -e normal --prefix none
-if ($LASTEXITCODE -or ($tree -match '^(webview2.*|wry|tauri|web-view|cef) ')) {throw 'Could not verify native dependency tree'}
-$sample = Join-Path $fixtures 'colors.png'
+if (!$Portable) {
+    $tree = cargo tree --manifest-path "$PSScriptRoot\..\Cargo.toml" --locked --offline -e normal --prefix none
+    if ($LASTEXITCODE -or ($tree -match '^(webview2.*|wry|tauri|web-view|cef) ')) {throw 'Could not verify native dependency tree'}
+}
+$sample = (Resolve-Path -LiteralPath (Join-Path $fixtures 'colors.png')).Path
 $probe = Join-Path $root 'missing-browser-runtime'
 if (Test-Path -LiteralPath $probe) {throw 'Expected a nonexistent runtime path'}
 function Test-Viewer([string]$File,[string]$Mode) {
@@ -21,20 +25,23 @@ function Test-Viewer([string]$File,[string]$Mode) {
     $si.RedirectStandardOutput=$true
     $si.RedirectStandardError=$true
     $si.StandardOutputEncoding=[Text.Encoding]::UTF8
-    $si.Environment["PATH"]="$env:SystemRoot\System32;$env:SystemRoot"
-    $si.Environment["WEBVIEW2_BROWSER_EXECUTABLE_FOLDER"]=$probe
-    $si.Environment["DOTNET_ROOT"]=$probe
-    $si.Environment["DOTNET_ROOT_X64"]=$probe
+    $envVars=$si.EnvironmentVariables
+    $envVars["PATH"]="$env:SystemRoot\System32;$env:SystemRoot"
+    $envVars["WEBVIEW2_BROWSER_EXECUTABLE_FOLDER"]=$probe
+    $envVars["DOTNET_ROOT"]=$probe
+    $envVars["DOTNET_ROOT_X64"]=$probe
+    $envVars.Remove("TIEFSEE_CPU")
+    $envVars.Remove("TIEFSEE_DX12")
+    $envVars.Remove("TIEFSEE_BENCH")
+    # All test paths are resolved files. Windows filenames cannot contain quotes.
+    $si.Arguments='"' + $File + '"'
     if ($Mode -eq 'Inspect') {
-        $si.ArgumentList.Add('--inspect')
+        $si.Arguments='--inspect ' + $si.Arguments
     } else {
-        $si.Environment["TIEFSEE_BENCH"]='1'
-        $si.Environment.Remove("TIEFSEE_CPU") | Out-Null
-        $si.Environment.Remove("TIEFSEE_DX12") | Out-Null
-        if ($Mode -eq 'CPU') { $si.Environment["TIEFSEE_CPU"]='1' }
-        if ($Mode -eq 'DX12') { $si.Environment["TIEFSEE_DX12"]='1' }
+        $envVars["TIEFSEE_BENCH"]='1'
+        if ($Mode -eq 'CPU') { $envVars["TIEFSEE_CPU"]='1' }
+        if ($Mode -eq 'DX12') { $envVars["TIEFSEE_DX12"]='1' }
     }
-    $si.ArgumentList.Add($File)
     $proc=[Diagnostics.Process]::Start($si)
     $seen = [Collections.Generic.HashSet[string]]::new()
     try {
@@ -51,10 +58,14 @@ function Test-Viewer([string]$File,[string]$Mode) {
         if ($proc.ExitCode -ne 0) {throw "$Mode failed: $($err.GetAwaiter().GetResult())"}
         if ($seen | Where-Object {$_ -match $forbidden}) {throw "Loaded a forbidden module: $Mode"}
         if ($Mode -eq 'Inspect') {
-            if ($text -notmatch "\t96x64\t1\tarchive\t") {throw $text}
+            if ($File -eq $pdf) {
+                if ($text -notmatch "\t2400x1600\t1\tWindows PDF\ttrue\t\[0, 255, 0, 255\]") {throw $text}
+            } elseif ($text -notmatch "\t96x64\t1\tarchive\t") {throw $text}
         } else {
             if (!$seen.Count -or $text -notmatch '(GPU readback Ok|CPU readback Some)\(\[\d+, \d+, \d+, 255\]\)') {throw "No readback: $text"}
             if ($Mode -eq 'CPU' -and $text -match 'GPU ') {throw $text}
+            $pixel = if ($File -eq $pdf) { '[0, 255, 0, 255]' } else { '[20, 200, 210, 255]' }
+            if (!$text.Contains($pixel)) {throw "Unexpected pixel: $text"}
         }
         "$Mode $([IO.Path]::GetFileName($File)) | $($seen.Count) modules | $(($text.Trim() -split '\r?\n')[-1])"
     } finally { $proc.Dispose() }
@@ -64,16 +75,20 @@ $zip="$temp.zip"
 $seven="$temp.7z"
 try {
     Compress-Archive -LiteralPath $sample -DestinationPath $zip
-    $tool=Join-Path $env:ProgramFiles '7-Zip\7z.exe'
-    if (!(Test-Path -LiteralPath $tool)) { $tool=(Get-Command 7z.exe).Source }
-    & $tool a -t7z $seven $sample | Out-Null
-    if ($LASTEXITCODE) {throw 'Could not prepare 7z sample'}
     Test-Viewer $zip Inspect
-    Test-Viewer $seven Inspect
+    Test-Viewer $pdf Inspect
+    if (!$Portable) {
+        $tool=Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+        if (!(Test-Path -LiteralPath $tool)) { $tool=(Get-Command 7z.exe).Source }
+        & $tool a -t7z $seven $sample | Out-Null
+        if ($LASTEXITCODE) {throw 'Could not prepare 7z sample'}
+        Test-Viewer $seven Inspect
+    }
     if ($Gui) {
         Test-Viewer $sample CPU
         Test-Viewer $zip CPU
-        Test-Viewer $seven CPU
+        Test-Viewer $pdf CPU
+        if (!$Portable) { Test-Viewer $seven CPU }
         Test-Viewer $sample Auto
         Test-Viewer $sample DX12
     }

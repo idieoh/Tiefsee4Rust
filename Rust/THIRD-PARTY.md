@@ -18,7 +18,7 @@ Rust 程式碼與上游專案共用根目錄的 [MIT 授權](../LICENSE)。獨�
 | 圖片資訊 | [kamadak-exif](https://github.com/kamadak/exif-rs)（BSD-2-Clause）、[png](https://github.com/image-rs/image-png) |
 | CPU 縮放 | [fast_image_resize](https://github.com/Cykooz/fast_image_resize) |
 | 原生視窗、介面與 GPU | [winit](https://github.com/rust-windowing/winit)、[egui](https://github.com/emilk/egui)、[wgpu](https://github.com/gfx-rs/wgpu) |
-| Windows API、系統 WIC | [windows-rs](https://github.com/microsoft/windows-rs)。WIC 是 Windows 系統元件，沒有將其實作打包 |
+| Windows API、系統 WIC 與 PDF | [windows-rs](https://github.com/microsoft/windows-rs)。WIC 和 [Windows.Data.Pdf](https://learn.microsoft.com/uwp/api/windows.data.pdf.pdfdocument) 由 Windows 提供，沒有將其實作打包。兩頁純色 PDF 測試樣本由本專案建立 |
 
 ## 開啟特殊格式時使用的外部程式
 

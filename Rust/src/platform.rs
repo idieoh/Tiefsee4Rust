@@ -18,14 +18,14 @@ pub fn choose(w: &Window, native_only: bool) -> Option<PathBuf> {
         .map(|s| format!("*.{s}"))
         .collect::<Vec<_>>()
         .join(";");
-    let patterns = format!("{patterns};*.zip;*.cbz;*.7z;*.cb7");
+    let patterns = format!("{patterns};*.zip;*.cbz;*.7z;*.cb7;*.pdf");
     let extra = if native_only {
         ""
     } else {
-        ";*.mp4;*.webm;*.ogv;*.mkv;*.pdf;*.ai;*.doc;*.docx;*.ppt;*.pptx;*.rar;*.cbr;*.txt;*.md;*.markdown;*.json;*.log;*.csv"
+        ";*.mp4;*.webm;*.ogv;*.mkv;*.ai;*.doc;*.docx;*.ppt;*.pptx;*.rar;*.cbr;*.txt;*.md;*.markdown;*.json;*.log;*.csv"
     };
     let filter =
-        format!("支援的檔案\0{patterns}{extra}\0圖片與壓縮檔\0{patterns}\0所有檔案\0*.*\0\0")
+        format!("支援的檔案\0{patterns}{extra}\0圖片、PDF 與壓縮檔\0{patterns}\0所有檔案\0*.*\0\0")
             .encode_utf16()
             .collect::<Vec<_>>();
     // Both UTF-16 buffers remain live while the system dialog owns the pointer.

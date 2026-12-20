@@ -188,7 +188,8 @@ mod tests {
             );
         }
         assert!(native(Path::new("example.WEBP")));
-        for ext in ["mp4", "webm", "pdf", "md", "txt", "rar", "pptx", "docx"] {
+        assert!(native(Path::new("example.PDF")));
+        for ext in ["mp4", "webm", "md", "txt", "rar", "pptx", "docx"] {
             assert!(!native(Path::new(&format!("example.{ext}"))))
         }
     }

@@ -20,11 +20,11 @@
 
 | 操作 | 功能 |
 | --- | --- |
-| O 或拖放檔案 | 開啟圖片或支援的壓縮檔。拖放資料夾或多張圖片可開啟縮圖瀏覽 |
+| O 或拖放檔案 | 開啟圖片、PDF 或支援的壓縮檔。拖放資料夾或多張圖片可開啟縮圖瀏覽 |
 | M 或右鍵 | 功能選單，包含視窗置頂和重設變形 |
 | G | 快速瀏覽，可切換縮圖與清單，依檔名正序或反序排列 |
 | I | 圖片資訊，顯示 EXIF、GPS 欄位及 PNG 文字資料 |
-| ←、→、Home、End | 同一資料夾的上一張、下一張、第一張、最後一張 |
+| ←、→、Home、End | 上一張、下一張、第一張、最後一張。PDF 可用相同按鍵翻頁 |
 | 滾輪、左鍵拖曳 | 以游標為中心縮放、平移 |
 | 1、0、雙擊 | 原始尺寸、符合視窗、切換兩者 |
 | R、L、H、V | 順時針旋轉、逆時針旋轉、水平翻轉、垂直翻轉 |
@@ -48,9 +48,10 @@
 - 大型 JPEG、PNG、TIFF、WebP 和 BMP 超過 24 × 1024² 像素或任一邊超過 8192 時，優先用 libvips 產生最長邊 3072 的預覽。EXIF 方向正常且可見區在預算內時，放大後再讀取該區原圖。其他部分格式僅提供最長邊 8192 的預覽。
 - SVG 以靜態方式繪製。PSD、PSB、XCF 顯示合成影像或預覽。多頁、多視角與其他動畫格式可能僅顯示首幀。顯示輸出為 8 位元 SDR，色彩管理尚未完整。
 - JXR、HDP、WDP 使用 Windows WIC。RAW 目前只驗過合成 DNG 樣本。CLIP、AF、AFPHOTO、AFDESIGN 僅嘗試擷取檔案前 64 MiB 內的連續 PNG 預覽。
+- 原生版使用 [Windows.Data.Pdf](https://learn.microsoft.com/uwp/api/windows.data.pdf.pdfdocument) 預覽 PDF。開啟 PDF 才會啟動背景讀取，G 可看頁面縮圖，I 可看頁碼。最多 10,000 頁，頁面長邊以 2400 像素繪製，縮圖長邊為 256 像素。尚未提供密碼輸入、文字選取、搜尋、表單和註解編輯。若系統無法提供 PDF 功能，會顯示錯誤，可繼續開啟其他圖片。
 - ZIP、CBZ、7z、CB7 採唯讀預覽。支援的內部圖片副檔名見 [archive.rs](../../Rust/src/archive.rs)。每個項目解壓後最多 64 MiB，最多 50,000 個項目，7z 解壓後合計最多 2 GiB。只在記憶體讀取選定圖片及可見縮圖，不使用壓縮檔內的名稱建立檔案。暫不支援密碼、分卷及部分特殊壓縮方式。
 - 圖片資訊按需讀取。一般檔案讀取前 32 MiB，長文字可能會被截斷。PNG 可顯示內嵌參數與 XMP 原文。進階 AI 工作流程解析及地圖尚未移植。
-- 影片、PDF、文字和 Markdown 編輯、收藏群組、檔案異動與復原、線上搜圖、QuickLook、原版外掛、多語系和完整介面自訂仍仰賴相容版。
+- 影片、文字和 Markdown 編輯、收藏群組、檔案異動與復原、線上搜圖、QuickLook、原版外掛、多語系和完整介面自訂仍仰賴相容版。
 
 ## 建置與驗證
 
@@ -71,7 +72,26 @@ pwsh -File .\Rust\tools\test-native.ps1 -Gui
 
 格式測試會核對首幀、指定動畫幀數、方向、透明度和部分樣本的中心色。設定測試使用 egui 輸入事件，檢查開關位置、顏色與動作，另用暫存目錄驗證偏好讀寫。
 
-[原生版測試](../../Rust/tools/test-native.ps1) 會檢查目錄與 Cargo 依賴，產生 ZIP 和 7z 樣本並驗證讀取結果。加上 `-Gui` 會另開自動結束的測試視窗，限制子程序的 PATH，將 WebView2、.NET 位置指到不存在的目錄，抽查已載入模組並讀回畫面中心像素。此測試未解除安裝系統元件。正式發布前仍需在沒有 WebView2 的乾淨 Windows 環境執行開圖、縮放、切換 CPU、瀏覽縮圖與關閉測試。
+[原生版測試](../../Rust/tools/test-native.ps1) 會檢查目錄與 Cargo 依賴，產生 ZIP 和 7z 樣本並驗證讀取結果，也會檢查 [兩頁測試文件](../../Rust/tests/pages.pdf) 的第一頁。單元測試另外檢查兩頁的方向、顏色、縮圖尺寸和頁碼範圍。加上 `-Gui` 會另開自動結束的測試視窗，限制子程序的 PATH，將 WebView2、.NET 位置指到不存在的目錄，抽查已載入模組並讀回畫面中心像素。此測試未解除安裝系統元件。正式發布前仍需在沒有 WebView2 的乾淨 Windows 環境執行開圖、縮放、切換 CPU、瀏覽縮圖與關閉測試。
+
+### 在沒有開發工具的 Windows 電腦驗收
+
+準備一個測試資料夾，保留以下目錄結構。只有執行驗收腳本才需要 `tools` 和 `tests`。將 `Tests/Tiefsee.Tests/TestData/colors.png` 複製到 `tests`，其他檔案取自 `Rust`。
+
+```text
+dist-native/   整個原生建置目錄
+tests/colors.png
+tests/pages.pdf
+tools/test-native.ps1
+```
+
+在解壓後的測試資料夾執行下列命令。可使用 Windows PowerShell 5.1。攜帶式測試略過 Cargo 與 7-Zip，只使用隨附的測試資料和 Windows 的 ZIP 功能。開啟程式本身不需要執行腳本。
+
+```powershell
+powershell.exe -NoProfile -File .\tools\test-native.ps1 -Portable -Gui
+```
+
+每次驗收請記錄 Windows 版本、是否已安裝 WebView2、顯示卡和實際繪圖模式。Auto 與 DX12 在缺少相容裝置時允許回退 CPU。模組抽查和覆寫環境變數只能提供輔助證據。
 
 ### 開發用相容版
 

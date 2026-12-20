@@ -5,6 +5,7 @@ mod decode;
 mod gallery;
 mod gpu;
 mod metadata;
+mod pdf;
 mod platform;
 mod settings;
 mod software;
@@ -60,7 +61,7 @@ fn worker(proxy: EventLoopProxy<Msg>) -> mpsc::Sender<Work> {
                 }
                 Work::Open(n, path, _) if archive::supported(&path) => {
                     let album = std::panic::catch_unwind(|| archive::Album::open(&path))
-                        .map_err(|_| "壓縮檔無法讀取".to_owned())
+                        .map_err(|_| "文件或壓縮檔無法讀取".to_owned())
                         .and_then(|r| r.map(Arc::new).map_err(|e| e.to_string()));
                     let _ = proxy.send_event(Msg::Album(n, album));
                 }
@@ -310,7 +311,7 @@ impl App {
         }
         let p = std::path::absolute(&p).unwrap_or(p);
         self.generation += 1;
-        self.message = "正在載入圖片…".into();
+        self.message = "正在載入…".into();
         self.software.invalidate();
         self.picture = None;
         self.detail = None;
@@ -444,19 +445,25 @@ impl App {
                     let proxy = self.proxy.clone();
                     let generation = self.generation;
                     thread::spawn(move || {
-                        let fields = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            if let Some(album) = source {
-                                let mut result =
-                                    vec![("壓縮檔".into(), path.display().to_string())];
-                                if let Ok(bytes) = album.bytes(i) {
-                                    result.extend(metadata::parse(&bytes));
+                        let fields =
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match source
+                                .as_deref()
+                            {
+                                Some(archive::Album::Pdf(doc)) => vec![
+                                    ("PDF 文件".into(), path.display().to_string()),
+                                    ("頁碼".into(), format!("{} / {}", i + 1, doc.pages())),
+                                ],
+                                Some(archive::Album::Archive(a)) => {
+                                    let mut result =
+                                        vec![("壓縮檔".into(), path.display().to_string())];
+                                    if let Ok(bytes) = a.bytes(i) {
+                                        result.extend(metadata::parse(&bytes));
+                                    }
+                                    result
                                 }
-                                result
-                            } else {
-                                metadata::file(&path)
-                            }
-                        }))
-                        .unwrap_or_else(|_| vec![("錯誤".into(), "讀取中繼資料失敗".into())]);
+                                None => metadata::file(&path),
+                            }))
+                            .unwrap_or_else(|_| vec![("錯誤".into(), "讀取中繼資料失敗".into())]);
                         let _ = proxy.send_event(Msg::Meta(generation, fields));
                     });
                 }

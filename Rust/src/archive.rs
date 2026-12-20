@@ -1,4 +1,4 @@
-//! Read-only comic/archive sessions. Entry names are display labels only.
+//! Read-only PDF and comic/archive sessions. Entry names are display labels only.
 //! Extraction is by index (unique name for 7z), into bounded memory, never a path.
 use crate::decode;
 use anyhow::{Context, Result, ensure};
@@ -23,12 +23,19 @@ struct Entry {
     index: usize,
     size: u64,
 }
-pub struct Album {
+pub struct Archive {
     entries: Vec<Entry>,
     reader: Mutex<Reader>,
 }
+pub enum Album {
+    Pdf(crate::pdf::Document),
+    Archive(Box<Archive>),
+}
 pub fn supported(p: &Path) -> bool {
-    matches!(decode::ext(p).as_str(), "zip" | "cbz" | "7z" | "cb7")
+    matches!(
+        decode::ext(p).as_str(),
+        "zip" | "cbz" | "7z" | "cb7" | "pdf"
+    )
 }
 fn allow(name: &str, size: u64) -> bool {
     (1..=ENTRY_LIMIT).contains(&size)
@@ -63,6 +70,9 @@ fn allow(name: &str, size: u64) -> bool {
 }
 impl Album {
     pub fn open(p: &Path) -> Result<Self> {
+        if decode::ext(p) == "pdf" {
+            return crate::pdf::Document::open(p).map(Self::Pdf);
+        }
         let file = BufReader::new(File::open(p)?);
         let mut entries = Vec::new();
         let reader = if matches!(decode::ext(p).as_str(), "7z" | "cb7") {
@@ -111,17 +121,27 @@ impl Album {
         };
         ensure!(!entries.is_empty(), "無可預覽圖片或壓縮檔受密碼保護");
         entries.sort_by(|a, b| natord::compare(&a.name, &b.name));
-        Ok(Self {
+        Ok(Self::Archive(Box::new(Archive {
             entries,
             reader: Mutex::new(reader),
-        })
+        })))
     }
     pub fn names(&self) -> Vec<PathBuf> {
-        self.entries
-            .iter()
-            .map(|e| PathBuf::from(&e.name))
-            .collect()
+        match self {
+            Self::Pdf(doc) => (1..=doc.pages())
+                .map(|i| PathBuf::from(format!("第 {i} 頁.pdf")))
+                .collect(),
+            Self::Archive(a) => a.entries.iter().map(|e| PathBuf::from(&e.name)).collect(),
+        }
     }
+    pub fn read(&self, i: usize, preview: bool) -> Result<decode::Picture> {
+        match self {
+            Self::Pdf(doc) => doc.read(i, preview),
+            Self::Archive(a) => decode::in_memory(&a.bytes(i)?, preview),
+        }
+    }
+}
+impl Archive {
     pub fn bytes(&self, i: usize) -> Result<Vec<u8>> {
         let e = self.entries.get(i).context("項目不存在")?;
         let mut guard = self
@@ -140,15 +160,29 @@ impl Album {
         ensure!(data.len() as u64 == e.size, "解壓縮長度不符");
         Ok(data)
     }
-    pub fn read(&self, i: usize, preview: bool) -> Result<decode::Picture> {
-        decode::in_memory(&self.bytes(i)?, preview)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Write;
+    #[test]
+    fn pdf_renders_distinct_pages_and_thumbnails() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pages.pdf");
+        let doc = Album::open(&path).unwrap();
+        assert_eq!(doc.names().len(), 2);
+        for (index, preview, size, color) in [
+            (0, false, [2400, 1600], [0, 255, 0, 255]),
+            (1, true, [171, 256], [255, 0, 0, 255]),
+            (1, false, [1600, 2400], [255, 0, 0, 255]),
+            (0, true, [256, 171], [0, 255, 0, 255]),
+        ] {
+            let pic = doc.read(index, preview).unwrap();
+            assert_eq!(pic.size, size);
+            assert_eq!(pic.frames[0].0.get_pixel(size[0] / 2, size[1] / 2).0, color);
+        }
+        assert!(doc.read(2, false).is_err());
+    }
     #[test]
     fn only_valid_images_enter_the_list() {
         for s in [
@@ -183,9 +217,12 @@ mod tests {
             a.names(),
             [PathBuf::from("page2.png"), PathBuf::from("page10.png")]
         );
-        assert_eq!(a.entries[0].index, 1);
+        let Album::Archive(ref archive) = a else {
+            panic!("expected ZIP")
+        };
+        assert_eq!(archive.entries[0].index, 1);
         assert_eq!(a.read(0, false).unwrap().size, [96, 64]);
-        assert!(a.bytes(2).is_err());
+        assert!(archive.bytes(2).is_err());
         drop(a);
         std::fs::remove_file(p).unwrap();
     }
