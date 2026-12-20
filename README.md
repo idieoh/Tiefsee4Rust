@@ -6,6 +6,8 @@ This development branch ports [Tiefsee4](https://github.com/hbl917070/Tiefsee4) 
 
 [Download the Windows x64 Alpha](https://github.com/idieoh/Tiefsee4Rust/releases/tag/v0.1.0-alpha.1). Extract the ZIP and run `TiefseeRust.exe`. Optional codecs for large images and additional formats can be downloaded separately using `Install-Codecs.ps1` and 7-Zip.
 
+To list the viewer in Windows Default apps, save [register-photo-viewer.ps1](Rust/tools/register-photo-viewer.ps1) next to `TiefseeRust.exe` and run it in PowerShell 7. Reopen Settings → Apps → Default apps and choose **Tiefsee4Rust** for photos. The script registers a candidate for the current user. Windows keeps your existing defaults until you select the viewer.
+
 See [native viewer instructions and limitations (繁體中文)](Docs/zh-TW/rust-viewer.md) and [third-party notices](Rust/THIRD-PARTY.md). With a Windows x64 Rust toolchain, PowerShell 7.2 or later and 7-Zip installed, run these commands from the repository root.
 
 ~~~powershell

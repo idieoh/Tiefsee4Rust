@@ -12,6 +12,33 @@ pwsh.exe -NoProfile -File .\Install-Codecs.ps1
 
 腳本會從 libvips 和 ImageMagick 的 GitHub 發行頁下載指定版本，核對 SHA-256 後解壓至 `codecs`，不修改 PATH 或登錄檔。成功後可刪除 `downloads` 內的壓縮檔。若系統原則限制執行腳本，仍可使用內建格式。也可依照隨附腳本中的官方網址下載並核對兩個檔案的 SHA-256，用 7-Zip 將 vips.zip 內的 vips-dev-8.19 資料夾解壓到 codecs，並將 magick.7z 內的檔案解壓到 codecs/magick。授權與來源見 [THIRD-PARTY.md](../../Rust/THIRD-PARTY.md)。
 
+## 將 Tiefsee4Rust 設為 Windows 預設相片檢視器
+
+若清單裡已有 **Tiefsee4Rust**，直接從第 2 步開始。「Tiefsee」是原版，兩者可以並存。
+
+1. **加入候選清單**。將整個程式資料夾放在長期使用的位置。[登錄工具 register-photo-viewer.ps1](../../Rust/tools/register-photo-viewer.ps1) 另附於開發分支，Alpha 1 ZIP 未包含此工具。從 GitHub 的檔案頁下載原始檔，存到 `TiefseeRust.exe` 旁。在該資料夾開啟 PowerShell 7，檢閱後執行以下命令。
+
+   ~~~powershell
+   pwsh.exe -NoProfile -File .\register-photo-viewer.ps1
+   ~~~
+
+2. **選為預設程式**。關閉並重新開啟 Windows「設定」→「應用程式」→「預設應用程式」。
+   - **Windows 10** 在「相片檢視器」下點「＋」或目前的應用程式，選 **Tiefsee4Rust**。
+   - **Windows 11** 在應用程式清單搜尋 **Tiefsee4Rust**，按需要將 `.jpg`、`.jpeg`、`.png` 等類型設為此程式。
+3. **驗證**。在檔案總管分別雙擊一張 JPG 和一張 PNG。若只有部分格式用 Rust 版開啟，請在「預設應用程式」依副檔名逐一確認。也可在圖片上按右鍵，選「開啟檔案」→「選擇其他應用程式」，指定 `TiefseeRust.exe` 並選擇一律使用。
+
+工具只針對目前使用者登錄 `.jpg`、`.jpeg`、`.jpe`、`.jfif`、`.png`、`.apng`、`.bmp`、`.gif`、`.tif`、`.tiff`、`.webp`。不需要系統管理員權限，不改寫 Windows 的預設選擇。若已安裝額外解碼器，可另依需要為 HEIC、JXL 等格式指定同一個執行檔。`Install-Codecs.ps1` 只負責下載解碼器。
+
+**更新或搬移**時，先把程式與 `codecs`、`licenses` 保存在一起。若執行檔路徑有變，請在新位置重新執行登錄工具。先前若曾用「選擇其他應用程式」直接指定舊 EXE，請在 Windows 中重新為該類型選取 **Tiefsee4Rust**，再確認實際開啟的程式路徑。
+
+**還原**時，先回到同一個設定頁面，把相片檢視器及個別檔案類型選回原先使用的程式。若還想移除這個工具登錄的候選項目，在腳本所在的資料夾執行下列命令。程式與圖片會保留。
+
+~~~powershell
+pwsh.exe -NoProfile -File .\register-photo-viewer.ps1 -Unregister
+~~~
+
+另見 [Microsoft 的 Windows 預設應用程式說明](https://support.microsoft.com/zh-tw/windows/apps/change-default-apps-in-windows)。
+
 ## 從原始碼建置
 
 預設建置產生 Windows x64 的 **Rust 原生版**，執行時不需要 WebView2、.NET、Node.js 或 Rust。啟動時只有原生視窗，關閉視窗就結束程序。請保留 `Rust/dist-native` 內的執行檔、`codecs` 和 `licenses` 三項。原始碼位於 [Rust](../../Rust)。
