@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([string]$Exe = "$PSScriptRoot\..\dist-native\TiefseeRust.exe")
+param([string]$Exe = "$PSScriptRoot\..\dist-native\TiefseeRust.exe", [string]$Guard)
 $ErrorActionPreference = 'Stop'
 $fixtureDir = Join-Path $PSScriptRoot '..\..\Tests\Tiefsee.Tests\TestData'
 $source = Get-Content -LiteralPath "$PSScriptRoot\..\src\decode.rs" -Raw -Encoding utf8 -ErrorAction Stop
@@ -8,7 +8,9 @@ $formats = [regex]::Match($source,'pub const EXT: &str = "([^"]+)"').Groups[1].V
 if ($formats.Count -lt 65) { throw 'Could not read the native image extensions' }
 $fixtures = Get-ChildItem -File -LiteralPath $fixtureDir | Where-Object { $_.Extension.TrimStart('.') -in $formats }
 if ($fixtures.Count -lt 63) {throw 'Test data or native format list is incomplete'}
-$lines = & $Exe --inspect $fixtures.FullName | ForEach-Object {$_}
+$program = if ($Guard) {$Guard} else {$Exe}
+$prefix = if ($Guard) { @('--formats', (Resolve-Path -LiteralPath $Exe).Path) } else { @() }
+$lines = & $program @prefix --inspect $fixtures.FullName | ForEach-Object {$_}
 if ($LASTEXITCODE -ne 0 -or $lines.Count -ne $fixtures.Count) {throw 'Unexpected decoder exit or incomplete report'}
 $decoded = @{}
 foreach ($line in $lines) {

@@ -120,6 +120,24 @@ pwsh -File .\Rust\tools\test-native.ps1 -Gui
 
 [原生版測試](../../Rust/tools/test-native.ps1) 會檢查目錄與 Cargo 依賴，產生 ZIP 和 7z 樣本並驗證讀取結果，也會檢查 [兩頁測試文件](../../Rust/tests/pages.pdf) 的第一頁。單元測試另外檢查兩頁的方向、顏色、縮圖尺寸和頁碼範圍。加上 `-Gui` 會另開自動結束的測試視窗，限制子程序的 PATH，將 WebView2、.NET 位置指到不存在的目錄，抽查已載入模組並讀回畫面中心像素。此測試未解除安裝系統元件。正式發布前仍需在沒有 WebView2 的乾淨 Windows 環境執行開圖、縮放、切換 CPU、瀏覽縮圖與關閉測試。
 
+### 限制 WebView2 的程序沙盒
+
+在已安裝 WebView2 的 Windows x64 開發機上，可用 [test-webview-sandbox.ps1](../../Rust/tools/test-webview-sandbox.ps1) 驗證原生版。先完成一般建置，另外準備本機 Microsoft.Web.WebView2 SDK 的 x64 WebView2Loader.dll 作為對照。腳本會驗證對照檔案的 Microsoft 簽章。原生版的建置和執行都不需要這個 SDK。範例使用已解開的 NuGet 套件，請依實際位置指定檔案。
+
+~~~powershell
+$loader = '.\packages\Microsoft.Web.WebView2\runtimes\win-x64\native\WebView2Loader.dll'
+pwsh -File .\Rust\tools\test-webview-sandbox.ps1 -Loader $loader
+~~~
+
+可加上 `-Directory` 指向另一份 dist-native、`-Runtime` 指定已安裝的 msedgewebview2.exe 或 `-VideoSample` 指定無聲 MP4。未提供影片時略過播放測試。
+
+1. 沙盒外呼叫 WebView2 SDK 查詢本機 Runtime 版本，並確認可以暫停狀態建立 Runtime 程序，隨即結束該程序，不執行瀏覽器內容。
+2. 在相同測試限制下，Windows 必須拒絕建立 Runtime 程序，且 [Rust 測試工具](../../Rust/examples/webview_guard.rs) 必須在偵測到該 Loader 的 DLL 載入事件時中止對照程序。任一對照失敗即停止。
+3. 使用 [Windows Job Object](https://learn.microsoft.com/windows/win32/api/winnt/ns-winnt-jobobject_basic_limit_information) 將每個原生視窗或檢查程序限制為單一程序。測試工具從子程序初次執行前就接收 [Windows 偵錯事件](https://learn.microsoft.com/windows/win32/debug/debugging-events)，逐一檢查載入的 DLL。遇到已知 WebView2、Edge、CLR 模組或無法辨識路徑時，測試失敗。原生版測試清除繼承的 WEBVIEW2_ 環境變數。測試涵蓋空白視窗開關、PNG、ZIP、7z、PDF、Markdown 及 CPU、GPU 畫面讀回，GPU 不可用時可回退 CPU。
+4. 特殊格式可能需要外部解碼。另開最多四個同時活動程序的工作，僅允許隨附的 magick.exe、vips.exe 和 Windows 系統目錄的 conhost.exe 成為子程序，並檢查這些程序的 DLL 事件。這一輪沿用完整格式樣本與像素檢查。
+
+限制只套用到測試啟動的程序樹。此工具不移除系統檔案、不更改登錄或現有程序，亦不隨原生版出貨。它用來檢查相依性，不提供完整的檔案、登錄、網路或系統服務隔離。DLL 事件發生時檔案已映射，測試工具會中止程序，無法模擬檔案完全不存在時的所有行為。測試未涵蓋每一項互動操作。正式驗收仍應包含未安裝 WebView2 的 Windows。
+
 ### 在沒有開發工具的 Windows 電腦驗收
 
 準備一個測試資料夾，保留以下目錄結構。只有執行驗收腳本才需要 `tools` 和 `tests`。將 `Tests/Tiefsee.Tests/TestData/colors.png` 複製到 `tests`，其他檔案取自 `Rust`。
