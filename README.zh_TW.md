@@ -2,7 +2,9 @@
 
 # Tiefsee4Rust
 
-此開發分支將 [Tiefsee4](https://github.com/hbl917070/Tiefsee4) 移植到 Rust，使用 Windows 原生視窗、egui 及 CPU 或 GPU 繪圖。啟動看圖不需要 WebView2、.NET、Node.js 或背景常駐程式。尚在移植及驗證中，沒有發布正式版。
+此開發分支將 [Tiefsee4](https://github.com/hbl917070/Tiefsee4) 移植到 Rust，使用 Windows 原生視窗、egui 及 CPU 或 GPU 繪圖。啟動看圖不需要 WebView2、.NET、Node.js 或背景常駐程式。目前仍在移植和測試中。
+
+[下載 Windows x64 Alpha 預發行版](https://github.com/idieoh/Tiefsee4Rust/releases/tag/v0.1.0-alpha.1)。完整解壓縮後執行 `TiefseeRust.exe`。如需大型圖片預覽或額外格式，請參閱包內的 `START-HERE.txt`。
 
 請先閱讀 [操作、格式、建置與移植進度](Docs/zh-TW/rust-viewer.md)。在 Windows x64 準備 Rust、PowerShell 7.2 以上及 7-Zip 後，於儲存庫根目錄執行下列命令。
 

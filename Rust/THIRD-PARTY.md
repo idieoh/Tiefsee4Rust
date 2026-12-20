@@ -29,9 +29,9 @@ Rust 程式碼與上游專案共用根目錄的 [MIT 授權](../LICENSE)。獨�
 
 ## 開啟特殊格式時使用的外部程式
 
-這些工具只在本機建置時下載。上游原始碼、建置配方和發行檔案可分別核對。下載檔的 SHA-256 必須符合 [prepare-codecs.ps1](tools/prepare-codecs.ps1) 固定的官方發行雜湊。程式直接呼叫專屬子目錄中的工具，沒有將它們連結進 Rust 執行檔。雜湊比對無法取代從原始碼進行的可重現建置驗證。
+本機完整建置會下載這些工具。Alpha 使用者可自行執行隨附的 Install-Codecs.ps1 下載。上游原始碼、建置配方和發行檔案可分別核對。下載檔的 SHA-256 必須符合 [prepare-codecs.ps1](tools/prepare-codecs.ps1) 固定的官方發行雜湊。程式直接呼叫專屬子目錄中的工具，沒有將它們連結進 Rust 執行檔。雜湊比對無法取代從原始碼進行的可重現建置驗證。
 
 - [libvips v8.19.0](https://github.com/libvips/libvips/tree/v8.19.0)，核心為 LGPL-2.1-or-later。使用 [Windows 建置配方](https://github.com/libvips/build-win64-mxe/tree/v8.19.0) 的 [x64 all 發行包](https://github.com/libvips/build-win64-mxe/releases/tag/v8.19.0)。原始 LICENSE、README、versions.json 保留於 codecs/vips-dev-8.19。此版本含 [LibRaw](https://github.com/LibRaw/LibRaw)、[libheif](https://github.com/strukturag/libheif)、[libjxl](https://github.com/libjxl/libjxl) 等元件，另含有不同授權的相依程式庫。
 - [ImageMagick 7.1.2-38](https://github.com/ImageMagick/ImageMagick/tree/66f4398441a0cdc08324962a98b0c472f7df0cee)，使用 [Windows Q16 HDRI x64 可攜版](https://github.com/ImageMagick/ImageMagick/releases/tag/7.1.2-38)。保留 LICENSE.txt、NOTICE.txt 和配套設定，依發行包內各元件的授權使用。
 
-這次公開分支只提供程式碼與本機建置方式。未發行二進位套件。日後若要發布含上述工具的安裝包，須依實際包含的元件另行核對授權、標示和對應原始碼提供方式。
+Alpha 壓縮包包含原生檢視器、操作說明、授權文件和選用下載腳本，不含上述外部解碼器的二進位檔。日後若要發布含上述工具的安裝包，須依實際包含的元件另行核對授權、標示和對應原始碼提供方式。

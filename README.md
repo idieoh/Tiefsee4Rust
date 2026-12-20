@@ -2,7 +2,9 @@
 
 # Tiefsee4Rust
 
-This development branch ports [Tiefsee4](https://github.com/hbl917070/Tiefsee4) to Rust on Windows x64. It uses a native window with egui, CPU rendering and optional GPU acceleration. The viewer runs without WebView2, .NET, Node.js or a resident process. Feature migration and testing are in progress. No Rust release has been published.
+This development branch ports [Tiefsee4](https://github.com/hbl917070/Tiefsee4) to Rust on Windows x64. It uses a native window with egui, CPU rendering and optional GPU acceleration. The viewer runs without WebView2, .NET, Node.js or a resident process. Feature migration and testing are in progress.
+
+[Download the Windows x64 Alpha](https://github.com/idieoh/Tiefsee4Rust/releases/tag/v0.1.0-alpha.1). Extract the ZIP and run `TiefseeRust.exe`. Optional codecs for large images and additional formats can be downloaded separately using `Install-Codecs.ps1` and 7-Zip.
 
 See [native viewer instructions and limitations (繁體中文)](Docs/zh-TW/rust-viewer.md) and [third-party notices](Rust/THIRD-PARTY.md). With a Windows x64 Rust toolchain, PowerShell 7.2 or later and 7-Zip installed, run these commands from the repository root.
 

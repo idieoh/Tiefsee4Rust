@@ -1,4 +1,18 @@
-# Tiefsee Rust 看圖原型
+# Tiefsee Rust 原生檢視器
+
+## Windows x64 Alpha
+
+從 [v0.1.0-alpha.1 預發行頁面](https://github.com/idieoh/Tiefsee4Rust/releases/tag/v0.1.0-alpha.1) 下載 `TiefseeRust-v0.1.0-alpha.1-windows-x64.zip`。比對 `SHA256SUMS.txt` 後完整解壓縮，執行 `TiefseeRust.exe`。執行檔尚未簽章。一般圖片可離線開啟，檔案操作建議先用副本測試。
+
+若需大型圖片預覽及 HEIC、JXL、PSD 等格式，請先安裝 7-Zip 並關閉檢視器。在解壓縮的程式資料夾中開啟 PowerShell 7，檢閱腳本後執行下列命令。
+
+~~~powershell
+pwsh.exe -NoProfile -File .\Install-Codecs.ps1
+~~~
+
+腳本會從 libvips 和 ImageMagick 的 GitHub 發行頁下載指定版本，核對 SHA-256 後解壓至 `codecs`，不修改 PATH 或登錄檔。成功後可刪除 `downloads` 內的壓縮檔。若系統原則限制執行腳本，仍可使用內建格式。也可依照隨附腳本中的官方網址下載並核對兩個檔案的 SHA-256，用 7-Zip 將 vips.zip 內的 vips-dev-8.19 資料夾解壓到 codecs，並將 magick.7z 內的檔案解壓到 codecs/magick。授權與來源見 [THIRD-PARTY.md](../../Rust/THIRD-PARTY.md)。
+
+## 從原始碼建置
 
 預設建置產生 Windows x64 的 **Rust 原生版**，執行時不需要 WebView2、.NET、Node.js 或 Rust。啟動時只有原生視窗，關閉視窗就結束程序。請保留 `Rust/dist-native` 內的執行檔、`codecs` 和 `licenses` 三項。原始碼位於 [Rust](../../Rust)。
 
@@ -73,7 +87,7 @@ powershell.exe -NoProfile -File .\Rust\tools\test-idle.ps1 -Cpu
 
 ## 格式與限制
 
-[解碼器](../../Rust/src/decode.rs) 列出 65 個候選副檔名。下列 38 種副檔名在此版本的 [測試資料](../../Tests/Tiefsee.Tests/TestData) 中有樣本，共 63 個檔案通過首幀檢查。這只驗證樣本能開啟，無法涵蓋各種相機、壓縮方式、色彩描述檔或多頁文件。
+[解碼器](../../Rust/src/decode.rs) 列出 65 個候選副檔名。加裝上述解碼器後，下列 38 種副檔名在此版本的 [測試資料](../../Tests/Tiefsee.Tests/TestData) 中有樣本，共 63 個檔案通過首幀檢查。這只驗證樣本能開啟，無法涵蓋各種相機、壓縮方式、色彩描述檔或多頁文件。
 
 | 類別 | 已測副檔名 |
 | --- | --- |
@@ -91,7 +105,7 @@ powershell.exe -NoProfile -File .\Rust\tools\test-idle.ps1 -Cpu
 - 圖片資訊按需讀取。一般檔案讀取前 32 MiB，長文字可能會被截斷。PNG 可顯示內嵌參數與 XMP 原文。另提供 EXIF 十進位座標、A1111、NovelAI、ComfyUI 和 InvokeAI 部分常見參數的摘要，保留原始欄位供核對。按「在地圖顯示」並同意傳送後，才會用預設瀏覽器開啟 OpenStreetMap，網址會包含拍攝座標。
 - 媒體播放按需載入 Windows MFPlay。MP4、MOV、MKV、WebM、WMV、AVI 和音訊等能否播放取決於 Windows 支援的容器和編碼。可控制音量、靜音、進度、倍速和循環。缺少媒體功能或特定解碼器時，仍可開啟其他圖片。GPU 開關控制看圖繪製，媒體解碼由 Windows 負責。
 - UTF-8 或含 BOM 的 UTF-16 文字可編輯與儲存，上限 4 MiB。編輯器會保留 BOM 和單一種類的換行符號，儲存前檢查外部修改。Markdown 支援基礎排版，超過 256 KiB 以純文字顯示。DOCX 和 PPTX 僅擷取內文，投影片依編號顯示，無法重現 Office 圖片、版面或動態效果。文件預覽不執行 HTML、指令碼和巨集。
-- 尚未完整移植的部分包含原版外掛、完整外觀與任意組合鍵自訂、部分瀏覽器專用拖放格式、完整 AI 工作流程與內嵌地圖、所有檔案操作的復原、Office 版面、線上搜圖的直接上傳流程。維持未發布狀態。
+- 尚未完整移植的部分包含原版外掛、完整外觀與任意組合鍵自訂、部分瀏覽器專用拖放格式、完整 AI 工作流程與內嵌地圖、所有檔案操作的復原、Office 版面、線上搜圖的直接上傳流程。Alpha 仍在測試中。
 
 ### 驗證範圍
 
