@@ -21,6 +21,7 @@ use windows::{
 #[derive(Default)]
 pub struct Preview {
     pub child: bool,
+    owner: Option<std::fs::File>,
     since: Option<Instant>,
     sent: bool,
     pub poll: Option<Instant>,
@@ -99,6 +100,7 @@ fn selection(hwnd: HWND, desktop: bool) -> Option<PathBuf> {
 impl Preview {
     pub fn update(&mut self, enabled: bool, now: Instant) -> bool {
         if !self.child && !enabled {
+            self.owner = None;
             self.poll = None;
             self.sent = false;
             self.since = None;
@@ -110,6 +112,25 @@ impl Preview {
         self.poll = Some(now + Duration::from_millis(if self.child { 40 } else { 80 }));
         if self.child {
             return unsafe { GetAsyncKeyState(VK_SPACE.0 as i32) >= 0 };
+        }
+        // One open viewer handles Explorer preview per user. The OS releases
+        // the file lock when the owner window closes, including after a crash.
+        if self.owner.is_none() {
+            self.owner = std::env::var_os("LOCALAPPDATA").and_then(|dir| {
+                let path = PathBuf::from(dir).join("TiefseeRust").join("preview.lock");
+                let f = std::fs::OpenOptions::new()
+                    .create(true)
+                    .truncate(false)
+                    .write(true)
+                    .open(path)
+                    .ok()?;
+                f.try_lock().ok()?;
+                Some(f)
+            });
+            if self.owner.is_none() {
+                self.poll = Some(now + Duration::from_secs(1));
+                return false;
+            }
         }
         if let Some((hwnd, desktop)) = active()
             && unsafe { GetAsyncKeyState(VK_SPACE.0 as i32) < 0 }

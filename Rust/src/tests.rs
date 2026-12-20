@@ -289,6 +289,7 @@ fn native_toolbar_panels_and_strip() {
     frame(away, None, false, None, "native-toolbar.png");
     frame(away, None, true, None, "native-menu.png");
     for tool in [
+        desk::Tool::Controls,
         desk::Tool::Layout,
         desk::Tool::Files,
         desk::Tool::Panels,

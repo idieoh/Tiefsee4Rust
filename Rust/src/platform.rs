@@ -164,6 +164,30 @@ pub const SEARCH: [(&str, &str); 5] = [
     ("ascii2d", "https://ascii2d.net/"),
 ];
 pub fn search(w: &Window, index: usize) -> anyhow::Result<()> {
+    open_https(w, SEARCH[index].1)
+}
+pub fn map(w: &Window, coords: &str) -> anyhow::Result<()> {
+    let url = map_url(coords)?;
+    if confirm(
+        w,
+        &format!("要在預設瀏覽器將這組拍攝座標傳送給 OpenStreetMap 嗎？\n{coords}"),
+    ) {
+        open_https(w, &url)?;
+    }
+    Ok(())
+}
+fn map_url(coords: &str) -> anyhow::Result<String> {
+    let (lat, lon) = coords
+        .split_once(',')
+        .ok_or_else(|| anyhow::anyhow!("座標格式錯誤"))?;
+    let lat = lat.trim().parse::<f64>()?;
+    let lon = lon.trim().parse::<f64>()?;
+    anyhow::ensure!(lat.abs() <= 90. && lon.abs() <= 180., "座標超出範圍");
+    Ok(format!(
+        "https://www.openstreetmap.org/?mlat={lat:.6}&mlon={lon:.6}#map=15/{lat:.6}/{lon:.6}"
+    ))
+}
+fn open_https(w: &Window, url: &str) -> anyhow::Result<()> {
     use windows::{
         Win32::{
             Foundation::HWND,
@@ -171,7 +195,6 @@ pub fn search(w: &Window, index: usize) -> anyhow::Result<()> {
         },
         core::{HSTRING, w},
     };
-    let url = SEARCH[index].1;
     let result = unsafe {
         ShellExecuteW(
             HWND(hwnd(w)),
@@ -211,4 +234,16 @@ pub fn drag_file(w: &Window, path: &std::path::Path) -> anyhow::Result<()> {
         SHDoDragDrop(HWND(hwnd(w)), &data?, None, DROPEFFECT_COPY)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn maps_accept_only_coordinates() {
+        let url = super::map_url("25.033, 121.5654").unwrap();
+        assert!(url.contains("mlat=25.033000&mlon=121.565400"));
+        for s in ["NaN, 7", "-91, 1", "1, 1&url=foo", "1000, 1", "a.jpg"] {
+            assert!(super::map_url(s).is_err());
+        }
+    }
 }

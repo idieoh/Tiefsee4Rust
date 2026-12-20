@@ -19,6 +19,7 @@ use std::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
+    Controls,
     Panels,
     Favorites,
     Sort,
@@ -45,6 +46,7 @@ pub enum Command {
     Visit(usize),
     Folder(usize),
     Search(usize),
+    Map(usize),
     Sort(Order),
     Reverse,
     Slide,
@@ -68,6 +70,8 @@ pub enum Order {
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
+    #[serde(skip)]
+    baseline: Option<serde_json::Value>,
     favorites: BTreeMap<String, Vec<PathBuf>>,
     pub order: Order,
     pub reverse: bool,
@@ -75,6 +79,7 @@ pub struct Prefs {
     pub columns: usize,
     pub wrap: bool,
     pub list: bool,
+    pub controls: crate::controls::Controls,
     pub language: usize,
     pub quicklook: bool,
     pub strip: bool,
@@ -84,10 +89,12 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Self {
+            baseline: None,
             favorites: BTreeMap::new(),
             order: Order::Name,
             reverse: false,
             interval: 4,
+            controls: Default::default(),
             language: 0,
             quicklook: false,
             strip: true,
@@ -108,20 +115,73 @@ impl Prefs {
         )
     }
     pub fn load() -> Self {
-        let mut p: Self = Self::file()
+        Self::file()
             .ok()
-            .and_then(|p| fs::read(p).ok())
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+            .and_then(|p| Self::load_at(&p).ok())
+            .unwrap_or_default()
+    }
+    fn load_at(path: &Path) -> Result<Self> {
+        let mut p: Self = match fs::read(path) {
+            Ok(bytes) => {
+                serde_json::from_slice(&bytes).context("設定檔無法讀取，已保留原始內容")?
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(e) => return Err(e.into()),
+        };
         p.interval = p.interval.clamp(1, 60);
         p.columns = p.columns.min(10);
-        p
+        p.baseline = Some(serde_json::to_value(&p)?);
+        Ok(p)
     }
-    pub fn save(&self) -> Result<()> {
-        let path = Self::file()?;
-        fs::create_dir_all(path.parent().unwrap())?;
-        let bytes = serde_json::to_vec_pretty(self)?;
-        document::atomic_write(&path, &bytes, None)
+    pub fn save(&mut self) -> Result<()> {
+        self.save_at(&Self::file()?)
+    }
+    fn save_at(&mut self, path: &Path) -> Result<()> {
+        fs::create_dir_all(path.parent().context("設定路徑無效")?)?;
+        // Lock a stable sidecar across the read, merge and atomic rename.
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path.with_extension("lock"))?;
+        lock.try_lock()
+            .context("另一個視窗正在儲存設定，請再試一次")?;
+        let mut disk = Self::load_at(path)?;
+        let before = self
+            .baseline
+            .clone()
+            .unwrap_or(serde_json::to_value(Self::default())?);
+        let old: Self = serde_json::from_value(before.clone())?;
+        for (group, previous) in &old.favorites {
+            if let Some(current) = disk.favorites.get_mut(group) {
+                current.retain(|p| {
+                    !previous.contains(p)
+                        || self.favorites.get(group).is_some_and(|v| v.contains(p))
+                });
+            }
+        }
+        for (group, items) in &self.favorites {
+            let current = disk.favorites.entry(group.clone()).or_default();
+            for item in items {
+                if !old.favorites.get(group).is_some_and(|v| v.contains(item))
+                    && !current.contains(item)
+                {
+                    current.push(item.clone())
+                }
+            }
+        }
+        disk.favorites.retain(|_, items| !items.is_empty());
+        let mut merged = serde_json::to_value(&disk)?;
+        let local = serde_json::to_value(&*self)?;
+        for (key, v) in local.as_object().context("設定格式錯誤")? {
+            if key != "favorites" && before.get(key) != Some(v) {
+                merged[key] = v.clone()
+            }
+        }
+        document::atomic_write(path, &serde_json::to_vec_pretty(&merged)?, None)?;
+        self.favorites = disk.favorites;
+        self.baseline = Some(serde_json::to_value(&*self)?);
+        Ok(())
     }
     pub fn sort(&self, files: &mut [PathBuf]) {
         match self.order {
@@ -297,6 +357,7 @@ impl Workspace<'_> {
         if let Some(tool) = d.tool {
             use Tool::*;
             let (title, width) = match tool {
+                Controls => (tr("工具列與快捷鍵"), 415.),
                 Panels => (tr("檔案與資料夾"), 388.),
                 Favorites => (tr("收藏"), 405.),
                 Sort => (tr("檔案排序"), 302.),
@@ -341,6 +402,7 @@ impl Workspace<'_> {
         let d = &mut self.desk;
         let mut a = None;
         match tool {
+            Controls => return d.prefs.controls.paint(ui),
             Panels => {
                 ui.add(
                     egui::TextEdit::singleline(&mut d.filter)
@@ -588,5 +650,49 @@ impl Workspace<'_> {
         }
 
         a
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn independent_windows_merge_favorites_and_preserve_unrelated_settings() {
+        let dir = std::env::temp_dir().join(format!("tiefsee-prefs-test-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("prefs.json");
+        let mut first = Prefs::load_at(&path).unwrap();
+        let mut second = Prefs::load_at(&path).unwrap();
+        first.language = 2;
+        first.favorites.insert("grp".into(), vec!["a".into()]);
+        first.save_at(&path).unwrap();
+        second.columns = 3;
+        second.favorites.insert("grp".into(), vec!["b".into()]);
+        second.save_at(&path).unwrap();
+        let merged = Prefs::load_at(&path).unwrap();
+        assert_eq!(merged.language, 2);
+        assert_eq!(merged.columns, 3);
+        assert_eq!(
+            merged.favorites["grp"],
+            [PathBuf::from("a"), PathBuf::from("b")]
+        );
+        first.favorites.clear();
+        first.save_at(&path).unwrap();
+        assert_eq!(
+            Prefs::load_at(&path).unwrap().favorites["grp"],
+            [PathBuf::from("b")]
+        );
+        second.interval = 7;
+        second.save_at(&path).unwrap();
+        assert_eq!(
+            Prefs::load_at(&path).unwrap().favorites["grp"],
+            [PathBuf::from("b")]
+        );
+        fs::write(&path, b"invalid").unwrap();
+        assert!(first.save_at(&path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"invalid");
+        fs::remove_file(&path).unwrap();
+        fs::remove_file(path.with_extension("lock")).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 }

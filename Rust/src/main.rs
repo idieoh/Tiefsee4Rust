@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 mod archive;
 mod commands;
+mod controls;
 mod decode;
 mod desk;
 mod document;
@@ -484,7 +485,7 @@ impl App {
         if !matches!(a, Gallery | GallerySort | GalleryLayout | Dismiss) {
             self.gallery.visible = false;
         }
-        if a != Details {
+        if !matches!(a, Details | Run(desk::Command::Map(_))) {
             self.meta = None;
         }
         match a {
@@ -699,6 +700,12 @@ impl App {
             return;
         }
         if self.ctx.wants_keyboard_input() && k != Escape {
+            return;
+        }
+        if !self.ctrl
+            && let Some(a) = self.desk.prefs.controls.key(k)
+        {
+            self.action(a);
             return;
         }
         let a = match k {
@@ -1125,15 +1132,19 @@ impl ApplicationHandler<Msg> for App {
                 ..
             } => self.action(Action::Tools),
             WindowEvent::MouseInput {
-                button: MouseButton::Back,
+                button: button @ (MouseButton::Back | MouseButton::Forward | MouseButton::Middle),
                 state: ElementState::Pressed,
                 ..
-            } => self.action(Action::Prev),
-            WindowEvent::MouseInput {
-                button: MouseButton::Forward,
-                state: ElementState::Pressed,
-                ..
-            } => self.action(Action::Next),
+            } => {
+                let index = match button {
+                    MouseButton::Back => 6,
+                    MouseButton::Forward => 7,
+                    _ => 8,
+                };
+                if let Some(a) = self.desk.prefs.controls.action(index) {
+                    self.action(a)
+                }
+            }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 self.layout();
                 self.redraw()
@@ -1219,6 +1230,12 @@ impl ApplicationHandler<Msg> for App {
                     MouseScrollDelta::LineDelta(_, d) => d,
                     MouseScrollDelta::PixelDelta(d) => d.y as f32 / 100.,
                 };
+                if self.desk.prefs.controls.wheel_browse && !self.ctrl {
+                    if by != 0. {
+                        self.action(if by > 0. { Action::Prev } else { Action::Next })
+                    }
+                    return;
+                }
                 self.view.scale(1.2_f32.powf(by.clamp(-8., 8.)), self.mouse);
                 self.changed()
             }

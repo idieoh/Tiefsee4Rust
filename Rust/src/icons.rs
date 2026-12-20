@@ -17,7 +17,7 @@ macro_rules! custom {
     };
 }
 
-#[derive(Clone, Copy, Hash, Debug)]
+#[derive(Clone, Copy, Hash, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Icon {
     Open,
     Previous,

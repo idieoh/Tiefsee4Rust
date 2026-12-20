@@ -16,7 +16,7 @@ pub const ACCENT: Color32 = Color32::from_rgb(0, 200, 255);
 const PRIMARY: Color32 = Color32::from_rgb(10, 178, 255);
 const MUTED: Color32 = Color32::from_rgb(163, 175, 191);
 const WHITE: Color32 = Color32::from_rgb(255, 255, 255);
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     Open,
     Prev,
@@ -355,6 +355,9 @@ impl Panel<'_> {
                             ))
                         }
                     }
+                    if let Some(b) = &browser {
+                        b.desk.prefs.controls.organize(&mut toolbar);
+                    }
                     for (icon, cmd, selected, tip) in toolbar {
                         if icon.button(
                             ui,
@@ -469,7 +472,7 @@ impl Panel<'_> {
                                 if fields.is_empty() {
                                     ui.label(tr("讀取中…"));
                                 }
-                                for (label, value) in fields {
+                                for (i, (label, value)) in fields.iter().enumerate() {
                                     ui.label(RichText::new(label).size(13.).color(ACCENT));
                                     ui.add(
                                         egui::Label::new(
@@ -478,6 +481,10 @@ impl Panel<'_> {
                                         .wrap()
                                         .selectable(true),
                                     );
+                                    if label == "GPS 座標" && ui.button(tr("在地圖顯示")).clicked()
+                                    {
+                                        action = Some(Run(Command::Map(i)))
+                                    }
                                     ui.add_space(8.);
                                 }
                             });
@@ -561,7 +568,7 @@ impl Panel<'_> {
                 }
                 if self.settings {
                     let b =
-                        Rect::from_min_size(pos2(w - 368., canvas.top() + 12.), vec2(350., 268.));
+                        Rect::from_min_size(pos2(w - 368., canvas.top() + 12.), vec2(350., 296.));
                     ui.painter().rect_filled(b, 7., PANEL);
                     ui.painter().rect_stroke(
                         b,
@@ -619,16 +626,25 @@ impl Panel<'_> {
                     ) {
                         action = Some(Tool(T::Layout))
                     }
+                    if button(
+                        ui,
+                        Rect::from_min_size(at(16., 210.), vec2(318., 33.)),
+                        tr("工具列與快捷鍵"),
+                        false,
+                        tr("快捷鍵與滑鼠"),
+                    ) {
+                        action = Some(Tool(T::Controls))
+                    }
                     let language = crate::language::index();
                     txt(
                         ui,
-                        at(20., 235.),
+                        at(20., 269.),
                         Align2::LEFT_CENTER,
                         tr("目前語言"),
                         15.,
                         WHITE,
                     );
-                    let picker = Rect::from_min_size(at(135., 219.), vec2(196., 32.));
+                    let picker = Rect::from_min_size(at(135., 253.), vec2(196., 32.));
                     ui.scope_builder(egui::UiBuilder::new().max_rect(picker), |ui| {
                         egui::ComboBox::from_id_salt("language")
                             .width(180.)

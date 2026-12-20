@@ -281,6 +281,15 @@ impl App {
             }
             Remove(i) => self.desk.remove(i)?,
             Search(i) => platform::search(&w, i)?,
+            Map(i) => {
+                let (_, coords) = self
+                    .meta
+                    .as_ref()
+                    .and_then(|f| f.get(i))
+                    .filter(|(name, _)| name == "GPS 座標")
+                    .context("找不到座標")?;
+                platform::map(&w, coords)?;
+            }
             Sort(_) | Reverse => {
                 ensure!(self.album.is_none(), "文件或壓縮檔使用固定順序");
                 let p = &mut self.desk.prefs;
