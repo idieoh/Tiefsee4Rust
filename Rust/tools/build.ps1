@@ -1,23 +1,21 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([string]$Cache = "$PSScriptRoot\..\target\downloads",[switch]$Compatibility)
+param([string]$Cache = "$PSScriptRoot\..\target\downloads")
 $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
-    $out = if ($Compatibility) { Join-Path $PWD 'dist' } else { Join-Path $PWD 'dist-native' }
-    $features = @()
-    if ($Compatibility) { $features = @('--features','webview-compat') }
+    $out = Join-Path $PWD 'dist-native'
     $target = (rustc -vV | Select-String '^host: ').Line.Split(' ')[1]
     if ($target -notlike 'x86_64-pc-windows-*'){throw 'Requires Windows x64 Rust toolchain'}
     cargo fetch --locked --target $target
     if ($LASTEXITCODE){throw 'Dependency download failed'}
     cargo fmt --all -- --check
     if ($LASTEXITCODE){throw 'Formatting checks failed'}
-    cargo clippy --release --locked --offline @features --all-targets -- -D warnings
+    cargo clippy --release --locked --offline --all-targets -- -D warnings
     if ($LASTEXITCODE){throw 'Clippy failed'}
-    cargo test --release --locked --offline @features
+    cargo test --release --locked --offline
     if ($LASTEXITCODE){throw 'Rust tests failed'}
-    cargo build --release --locked --offline @features
+    cargo build --release --locked --offline
     if ($LASTEXITCODE){throw 'Release build failed'}
     $meta = cargo metadata --locked --offline --format-version 1 --filter-platform $target | ConvertFrom-Json
     if ($LASTEXITCODE){throw 'Dependency metadata missing'}

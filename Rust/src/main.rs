@@ -1,19 +1,26 @@
 #![windows_subsystem = "windows"]
 mod archive;
-mod companion;
+mod commands;
 mod decode;
+mod desk;
+mod document;
 mod gallery;
 mod gpu;
+mod icons;
+mod language;
 mod metadata;
 mod pdf;
 mod platform;
+mod quicklook;
+mod remote;
 mod settings;
 mod software;
 mod ui;
+mod video;
 mod view;
 
-use companion::Page;
 use decode::{Picture, Region};
+use desk::{Desk, Workspace};
 use gpu::Gpu;
 use std::{
     path::{Path, PathBuf},
@@ -33,6 +40,9 @@ use winit::{
 };
 
 enum Msg {
+    Document(u64, Result<document::Document, String>),
+    Video(u64),
+    Remote(u64, Result<Picture, String>),
     Folder(u64, Vec<PathBuf>),
     Meta(u64, metadata::Fields),
     Album(u64, Result<Arc<archive::Album>, String>),
@@ -58,6 +68,15 @@ fn worker(proxy: EventLoopProxy<Msg>) -> mpsc::Sender<Work> {
             match job {
                 Work::Open(n, path, _) if path.is_dir() => {
                     let _ = proxy.send_event(Msg::Folder(n, decode::siblings(&path)));
+                }
+                Work::Open(n, path, _) if document::supported(&path) => {
+                    let doc = std::panic::catch_unwind(|| document::Document::open(&path))
+                        .map_err(|_| "文件讀取失敗".to_owned())
+                        .and_then(|r| r.map_err(|e| e.to_string()));
+                    let _ = proxy.send_event(Msg::Document(n, doc));
+                }
+                Work::Open(n, path, _) if video::supported(&path) => {
+                    let _ = proxy.send_event(Msg::Video(n));
                 }
                 Work::Open(n, path, _) if archive::supported(&path) => {
                     let album = std::panic::catch_unwind(|| archive::Album::open(&path))
@@ -99,7 +118,8 @@ struct App {
     software: software::Software,
     settings: bool,
     menu: bool,
-    native_only: bool,
+    desk: Desk,
+    quick: quicklook::Preview,
     meta: Option<metadata::Fields>,
     gallery: gallery::Gallery,
     ctrl: bool,
@@ -141,13 +161,24 @@ struct App {
 }
 impl App {
     fn new(proxy: EventLoopProxy<Msg>, started: Instant) -> Self {
+        let desk = Desk::default();
+        language::set(desk.prefs.language);
+        let light = desk.prefs.light;
+        let view = View {
+            pixel: desk.prefs.pixel,
+            ..Default::default()
+        };
+        let mut gallery = gallery::Gallery::default();
+        gallery.list = desk.prefs.list;
+        gallery.columns = desk.prefs.columns;
         Self {
             software: Default::default(),
             settings: false,
             menu: false,
-            native_only: !companion::installed(),
+            desk,
+            quick: Default::default(),
             meta: None,
-            gallery: Default::default(),
+            gallery,
             ctrl: false,
             notice: String::new(),
             dropped: Vec::new(),
@@ -168,7 +199,7 @@ impl App {
             generation: 0,
             picture: None,
             message: String::new(),
-            view: View::default(),
+            view,
             mouse: [0.; 2],
             drag: false,
             last_click: None,
@@ -182,7 +213,7 @@ impl App {
             requested: None,
             upload: false,
             help: false,
-            light: false,
+            light,
             full: false,
             started,
             benchmark: std::env::var_os("TIEFSEE_BENCH").is_some(),
@@ -263,42 +294,50 @@ impl App {
     }
     fn selection(&mut self, files: Vec<PathBuf>) {
         if files.len() == 1 {
-            self.open(files.into_iter().next().unwrap(), true);
+            self.open(files.into_iter().next().unwrap(), !self.benchmark);
             return;
         }
         if files.is_empty() {
             return;
         }
         if files.iter().all(|f| decode::supported(f) && !f.is_dir()) {
+            if !self.may_leave() {
+                return;
+            }
+            self.desk.doc = None;
+            self.desk.slide = None;
             self.album = None;
             self.gallery.reset();
             self.files = files;
             self.go(0);
             self.gallery.toggle();
         } else {
-            self.open_full(Page::Full, &files)
+            self.notice = "多選瀏覽僅支援圖片，請單獨開啟文件或影片".into();
+            self.redraw();
         }
     }
-    fn open_full(&mut self, page: Page, paths: &[PathBuf]) {
-        self.meta = None;
-        self.menu = false;
-        self.settings = false;
-        self.help = false;
-        if self.native_only {
-            self.notice = "此功能尚未移植到 Rust 原生版".into();
+    fn may_leave(&self) -> bool {
+        !self.desk.doc.as_ref().is_some_and(|d| d.dirty)
+            || self
+                .window
+                .as_ref()
+                .is_some_and(|w| platform::confirm(w, "文件尚未儲存，確定要捨棄變更嗎？"))
+    }
+    fn open(&mut self, p: PathBuf, scan: bool) {
+        if scan && !supported(&p) {
+            self.notice = "無法開啟此格式，請選擇支援的檔案".into();
             self.redraw();
             return;
         }
-        self.notice = match companion::launch(page, paths, self.cpu_only) {
-            Ok(()) => String::new(),
-            Err(e) => format!("{e}"),
-        };
-        self.redraw()
-    }
-    fn open(&mut self, p: PathBuf, scan: bool) {
-        if scan && !companion::native(&p) {
-            self.open_full(Page::Full, &[p]);
+        if !self.may_leave() {
             return;
+        }
+        self.desk.doc = None;
+        self.desk.video = None;
+        self.desk.tool = None;
+        self.desk.problem.clear();
+        if scan {
+            self.desk.slide = None;
         }
         self.menu = false;
         self.notice.clear();
@@ -343,6 +382,7 @@ impl App {
     fn go(&mut self, i: usize) {
         if let Some(p) = self.files.get(i).cloned() {
             self.pos = i;
+            self.gallery.focus();
             let source = if self.album.is_some() {
                 self.path.clone().unwrap()
             } else {
@@ -388,7 +428,21 @@ impl App {
         } else {
             top + (ui::BOTTOM as f64 * dpi).round() as u32
         };
-        let screen = [s.width.max(1), s.height.saturating_sub(bars).max(1)];
+        let rail =
+            !self.full && self.files.len() > 1 && !self.gallery.visible && self.desk.prefs.strip;
+        if self.gallery.rail != rail {
+            self.gallery.focus();
+            self.gallery.rail = rail;
+        }
+        let left = if rail {
+            (ui::STRIP as f64 * dpi).round() as u32
+        } else {
+            0
+        };
+        let screen = [
+            s.width.saturating_sub(left).max(1),
+            s.height.saturating_sub(bars).max(1),
+        ];
         if screen != self.view.screen {
             self.view.resize(screen);
             self.changed()
@@ -423,7 +477,10 @@ impl App {
     }
     fn action(&mut self, a: Action) {
         use Action::*;
-        let w = self.window.as_ref().unwrap();
+        let w = self.window.as_ref().unwrap().clone();
+        if !matches!(a, Run(_) | Tool(_) | Pause | Dismiss | Save | Pick(_)) {
+            self.desk.tool = None;
+        }
         if !matches!(a, Gallery | GallerySort | GalleryLayout | Dismiss) {
             self.gallery.visible = false;
         }
@@ -500,9 +557,34 @@ impl App {
                 self.redraw();
                 return;
             }
-            Show(page) => {
-                let paths: Vec<_> = self.path.clone().into_iter().collect();
-                self.open_full(page, &paths);
+            Tool(t) => {
+                self.menu = false;
+                self.help = false;
+                self.settings = false;
+                self.drag = false;
+                self.desk.show(t, self.path.as_deref());
+                self.redraw();
+                return;
+            }
+            Run(cmd) => {
+                self.menu = false;
+                self.notice.clear();
+                if let Err(e) = self.command(cmd) {
+                    self.notice = format!("{e}");
+                }
+                self.redraw();
+                return;
+            }
+            Save => {
+                if let (Some(doc), Some(path)) = (&mut self.desk.doc, &self.path) {
+                    self.notice = match doc.save(path) {
+                        Ok(()) => "檔案已儲存".into(),
+                        Err(e) => format!("{e}"),
+                    };
+                    self.redraw();
+                } else if self.picture.is_some() {
+                    self.action(Run(desk::Command::Export))
+                }
                 return;
             }
             MirrorX | MirrorY => {
@@ -530,13 +612,19 @@ impl App {
             }
             Open => {
                 self.menu = false;
-                if let Some(p) = platform::choose(w, self.native_only) {
+                if let Some(p) = platform::choose(&w) {
                     self.open(p, true)
                 }
                 return;
             }
             Prev | Next => {
                 let n = self.files.len();
+                if !self.desk.prefs.wrap
+                    && (a == Next && self.pos + 1 >= n || a == Prev && self.pos == 0)
+                {
+                    self.desk.slide = None;
+                    return;
+                }
                 if n > 1 {
                     self.go((self.pos + if a == Next { 1 } else { n - 1 }) % n)
                 }
@@ -579,6 +667,13 @@ impl App {
                 return;
             }
             Pause => {
+                if let Some(v) = &mut self.desk.video {
+                    if let Err(e) = v.toggle() {
+                        self.notice = e.to_string()
+                    }
+                    self.redraw();
+                    return;
+                }
                 self.paused = !self.paused;
                 if !self.paused {
                     self.round = 0
@@ -589,12 +684,31 @@ impl App {
         self.changed()
     }
     fn key(&mut self, k: KeyCode, el: &ActiveEventLoop) {
+        use crate::desk::{Command as C, Tool as T};
         use Action::*;
         use Action::{Help, Open, Pause};
         use KeyCode::*;
+        if self.quick.child {
+            if k == Escape {
+                el.exit()
+            }
+            return;
+        }
+        if self.ctrl && k == KeyS && self.desk.doc.is_some() {
+            self.action(Save);
+            return;
+        }
+        if self.ctx.wants_keyboard_input() && k != Escape {
+            return;
+        }
         let a = match k {
-            KeyV if self.ctrl => Show(Page::Clipboard),
-            KeyC if self.ctrl => Show(Page::Copy),
+            KeyV if self.ctrl => Run(C::Paste),
+            KeyC if self.ctrl && self.picture.is_some() && self.meta.is_none() => Run(C::CopyImage),
+            KeyS if self.ctrl => Save,
+            KeyD if self.ctrl => Tool(T::Favorites),
+            KeyZ if self.ctrl => Run(C::Undo),
+            F5 => Run(C::Slide),
+            Delete if self.desk.doc.is_none() => Run(C::Recycle),
             KeyO if self.ctrl => Open,
             KeyS => Settings,
             KeyM => Tools,
@@ -603,17 +717,21 @@ impl App {
             KeyL => CounterClockwise,
             KeyI => Details,
             KeyG => Gallery,
-            F2 => Show(Page::Files),
-            F4 => Show(Page::Full),
+            F2 => Tool(T::Files),
+            F4 => Tool(T::Panels),
+            Escape if self.desk.slide.is_some() => Run(C::Slide),
             Escape if !self.notice.is_empty() => Dismiss,
             Escape if self.menu => Tools,
+            Escape if self.desk.tool.is_some() => Tool(self.desk.tool.unwrap()),
             Escape if self.meta.is_some() => Details,
             Escape if self.gallery.visible => Gallery,
             Escape if self.settings => Settings,
             Escape if self.help => Help,
             Escape if self.full => Full,
             Escape => {
-                el.exit();
+                if self.may_leave() {
+                    el.exit();
+                }
                 return;
             }
             KeyO => Open,
@@ -670,11 +788,21 @@ impl App {
             src.map(|_| software::PHOTO)
         };
         let backend = self.gpu.as_ref().map_or("CPU", |g| g.name.as_str());
-        let info = if let Some(p) = pic {
+        let info = if let Some(v) = &self.desk.video {
+            format!(
+                "{} × {}    ·    Windows Media Foundation",
+                v.size[0], v.size[1]
+            )
+        } else if self.desk.doc.is_some() {
+            self.path
+                .as_deref()
+                .map(|p| decode::ext(p).to_uppercase())
+                .unwrap_or_default()
+        } else if let Some(p) = pic {
             let display_path = if self.album.is_some() {
                 &self.files[self.pos]
             } else {
-                self.path.as_ref().unwrap()
+                self.path.as_deref().unwrap_or(Path::new("剪貼簿.png"))
             };
             let ext = decode::ext(display_path).to_uppercase();
             let badge = if p.limited {
@@ -700,17 +828,33 @@ impl App {
         } else {
             format!("{} / {}", self.pos + 1, self.files.len())
         };
+        let occupied = self.settings
+            || self.menu
+            || self.meta.is_some()
+            || self.help
+            || self.desk.tool.is_some()
+            || self.gallery.visible;
+        if !self.desk.problem.is_empty() {
+            self.notice = std::mem::take(&mut self.desk.problem);
+        }
+        if let Some(video) = &mut self.desk.video {
+            let height = self.view.screen[1] as i32 - (48. * w.scale_factor()) as i32;
+            if let Err(e) =
+                video.update((!occupied).then_some([0, top as i32, s.width as i32, height]))
+            {
+                self.notice = e.to_string()
+            }
+        }
         let panel = ui::Panel {
             texture,
             v: self.view,
-            empty: self.path.is_none(),
+            empty: self.path.is_none() && self.picture.is_none(),
             message: &self.message,
             info,
             index,
             backend,
             settings: self.settings,
             menu: self.menu,
-            native_only: self.native_only,
             meta: self.meta.as_deref(),
             notice: &self.notice,
             note: self.note,
@@ -726,7 +870,19 @@ impl App {
         let state = self.ui.as_mut().unwrap();
         let mut action = None;
         let mut out = self.ctx.run(state.take_egui_input(&w), |ctx| {
-            action = panel.paint(ctx, Some((&mut self.gallery, &self.files, self.pos)))
+            action = panel.paint(
+                ctx,
+                Some(Workspace {
+                    gallery: &mut self.gallery,
+                    files: &self.files,
+                    pos: self.pos,
+                    desk: &mut self.desk,
+                    path: self.path.as_deref(),
+                    frame: self.frame,
+                    count: pic.map_or(0, |p| p.frames.len()),
+                    album: self.album.is_some(),
+                }),
+            )
         });
         self.gallery
             .schedule(&self.files, &self.proxy, self.album.as_ref());
@@ -758,6 +914,21 @@ impl App {
             );
             platform::blit(&w, frame, size);
         }
+        if self.benchmark
+            && let Some(v) = &self.desk.video
+            && v.position > 0.
+            && v.size[0] > 0
+        {
+            self.log(&format!(
+                "media {}x{} {:.3}/{:.3}",
+                v.size[0], v.size[1], v.position, v.duration
+            ));
+            el.exit();
+        }
+        if self.benchmark && self.desk.doc.is_some() {
+            self.log("document paint");
+            el.exit();
+        }
         if texture.is_some() && !self.shown {
             self.log(if self.gpu.is_none() {
                 "CPU paint"
@@ -779,13 +950,19 @@ impl App {
                 } else {
                     self.log(&format!(
                         "CPU readback {:?}",
-                        self.software.sample(size, top + self.view.screen[1] / 2)
+                        self.software.sample(
+                            size,
+                            size[0] - self.view.screen[0] + self.view.screen[0] / 2,
+                            top + self.view.screen[1] / 2
+                        )
                     ));
                 }
                 el.exit()
             }
         }
-        if let Some(a) = action {
+        if !self.quick.child
+            && let Some(a) = action
+        {
             self.action(a)
         }
     }
@@ -796,7 +973,14 @@ impl ApplicationHandler<Msg> for App {
             return;
         }
         let attr = Window::default_attributes()
+            .with_active(!self.quick.child)
+            .with_window_level(if self.quick.child {
+                winit::window::WindowLevel::AlwaysOnTop
+            } else {
+                winit::window::WindowLevel::Normal
+            })
             .with_theme(Some(Theme::Dark))
+            .with_window_icon(icons::window_icon())
             .with_title("Tiefsee Rust")
             .with_inner_size(LogicalSize::new(1120., 760.))
             .with_min_inner_size(LogicalSize::new(690., 400.));
@@ -810,6 +994,31 @@ impl ApplicationHandler<Msg> for App {
     }
     fn user_event(&mut self, _: &ActiveEventLoop, msg: Msg) {
         match msg {
+            Msg::Remote(n, r) if n == self.generation => {
+                self.notice.clear();
+                match r {
+                    Ok(pic) => {
+                        self.view.reset(pic.size);
+                        self.picture = Some(pic);
+                        self.upload = true;
+                        self.changed();
+                        self.play();
+                    }
+                    Err(err) => self.notice = err,
+                }
+            }
+            Msg::Document(n, result) if n == self.generation => match result {
+                Ok(doc) => self.desk.doc = Some(doc),
+                Err(e) => self.message = e,
+            },
+            Msg::Video(n) if n == self.generation => {
+                if let (Some(w), Some(p)) = (&self.window, &self.path) {
+                    match video::Player::open(w, p, self.benchmark || self.quick.child) {
+                        Ok(player) => self.desk.video = Some(player),
+                        Err(e) => self.message = e.to_string(),
+                    }
+                }
+            }
             Msg::Meta(n, fields) if n == self.generation && self.meta.is_some() => {
                 self.meta = Some(fields)
             }
@@ -818,6 +1027,7 @@ impl ApplicationHandler<Msg> for App {
                     self.message = "資料夾中沒有支援的圖片".into()
                 } else {
                     self.files = files;
+                    self.desk.prefs.sort(&mut self.files);
                     self.go(0);
                     self.gallery.toggle();
                 }
@@ -828,13 +1038,7 @@ impl ApplicationHandler<Msg> for App {
                     self.album = Some(album);
                     self.go(0);
                 }
-                Err(e) => {
-                    self.message = if self.native_only {
-                        format!("無法預覽。{e}")
-                    } else {
-                        format!("無法預覽，按 F4 開啟完整介面。{e}")
-                    }
-                }
+                Err(e) => self.message = format!("無法預覽。{e}"),
             },
             Msg::Thumbnail(epoch, index, image) => {
                 self.gallery.accept(&self.ctx, epoch, index, image)
@@ -879,7 +1083,8 @@ impl ApplicationHandler<Msg> for App {
                     self.message = e
                 }
             },
-            Msg::Files(n, v) if n == self.generation => {
+            Msg::Files(n, mut v) if n == self.generation => {
+                self.desk.prefs.sort(&mut v);
                 self.pos = v
                     .iter()
                     .position(|p| Some(p) == self.path.as_ref())
@@ -907,7 +1112,11 @@ impl ApplicationHandler<Msg> for App {
             w.request_redraw()
         }
         match event {
-            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::CloseRequested => {
+                if self.may_leave() {
+                    el.exit()
+                }
+            }
             WindowEvent::DroppedFile(p) => self.dropped.push(p),
             WindowEvent::ModifiersChanged(m) => self.ctrl = m.state().control_key(),
             WindowEvent::MouseInput {
@@ -915,6 +1124,16 @@ impl ApplicationHandler<Msg> for App {
                 state: ElementState::Pressed,
                 ..
             } => self.action(Action::Tools),
+            WindowEvent::MouseInput {
+                button: MouseButton::Back,
+                state: ElementState::Pressed,
+                ..
+            } => self.action(Action::Prev),
+            WindowEvent::MouseInput {
+                button: MouseButton::Forward,
+                state: ElementState::Pressed,
+                ..
+            } => self.action(Action::Next),
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 self.layout();
                 self.redraw()
@@ -934,7 +1153,12 @@ impl ApplicationHandler<Msg> for App {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
-                let p = [position.x as f32, position.y as f32 - top];
+                let left = if self.gallery.rail {
+                    ui::STRIP * w.scale_factor() as f32
+                } else {
+                    0.
+                };
+                let p = [position.x as f32 - left, position.y as f32 - top];
                 if self.drag {
                     self.view.pan[0] += p[0] - self.mouse[0];
                     self.view.pan[1] += p[1] - self.mouse[1];
@@ -957,9 +1181,11 @@ impl ApplicationHandler<Msg> for App {
                     && !self.settings
                     && !self.menu
                     && !self.gallery.visible
+                    && self.desk.tool.is_none()
                     && self.meta.is_none()
                     && !self.help
                     && self.picture.is_some()
+                    && self.mouse[0] >= 0.
                     && self.mouse[1] >= 0.
                     && self.mouse[1] < self.view.screen[1] as f32;
                 if self.drag {
@@ -983,8 +1209,10 @@ impl ApplicationHandler<Msg> for App {
                 if !self.settings
                     && !self.menu
                     && !self.gallery.visible
+                    && self.desk.tool.is_none()
                     && self.meta.is_none()
                     && !self.help
+                    && self.mouse[0] >= 0.
                     && self.picture.is_some() =>
             {
                 let by = match delta {
@@ -999,6 +1227,9 @@ impl ApplicationHandler<Msg> for App {
         }
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if self.quick.child {
+            self.dropped.clear()
+        }
         if !self.dropped.is_empty() {
             let files = std::mem::take(&mut self.dropped);
             self.selection(files)
@@ -1021,12 +1252,44 @@ impl ApplicationHandler<Msg> for App {
             el.exit();
             return;
         }
-        let time = [self.idle, self.next, self.repaint, deadline]
-            .into_iter()
-            .flatten()
-            .min();
+        if self.desk.slide.is_some_and(|at| now >= at) {
+            self.desk.slide = Some(now + Duration::from_secs(self.desk.prefs.interval));
+            if !self.menu
+                && !self.settings
+                && !self.help
+                && self.desk.tool.is_none()
+                && !self.gallery.visible
+            {
+                self.action(Action::Next)
+            }
+        }
+        if self
+            .quick
+            .update(self.desk.prefs.quicklook && !self.benchmark, now)
+        {
+            el.exit();
+            return;
+        }
+        let time = [
+            self.quick.poll,
+            self.idle,
+            self.next,
+            self.repaint,
+            deadline,
+            self.desk.slide,
+        ]
+        .into_iter()
+        .flatten()
+        .min();
         el.set_control_flow(time.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
+}
+fn supported(path: &Path) -> bool {
+    decode::supported(path)
+        || archive::supported(path)
+        || document::supported(path)
+        || video::supported(path)
+        || path.is_dir()
 }
 fn inspect(path: &Path) {
     let result = if archive::supported(path) {
@@ -1062,43 +1325,17 @@ fn main() -> anyhow::Result<()> {
         }
         return Ok(());
     }
-    let force_native = arg.as_deref() == Some(std::ffi::OsStr::new("--native"));
-    let page = arg.as_deref().and_then(Page::parse);
-    let files: Vec<_> = arg
-        .filter(|_| page.is_none() && !force_native)
+    let quick = arg.as_deref() == Some(std::ffi::OsStr::new("--quick-look"));
+    let files = arg
+        .filter(|a| a != "--native" && !quick)
         .into_iter()
         .chain(args)
         .map(PathBuf::from)
         .collect();
-    let mut notice = String::new();
-    if !force_native
-        && companion::installed()
-        && (page.is_some()
-            || (files.len() > 1 && !files.iter().all(|p| decode::supported(p) && !p.is_dir()))
-            || files.first().is_some_and(|p| !companion::native(p)))
-    {
-        match companion::launch(
-            page.unwrap_or(Page::Full),
-            &files,
-            std::env::var_os("TIEFSEE_CPU").is_some() || !settings::gpu(),
-        ) {
-            Ok(()) => return Ok(()),
-            Err(e) => notice = e.to_string(),
-        }
-    }
     let event_loop = EventLoop::<Msg>::with_user_event().build()?;
     let mut app = App::new(event_loop.create_proxy(), start);
-    app.native_only |= force_native;
-    if app.native_only && (page.is_some() || files.first().is_some_and(|f| !companion::native(f))) {
-        notice = "此功能尚未移植到 Rust 原生版".into()
-    }
-    if files.len() > 1 && notice.is_empty() {
-        app.selection(files);
-        return event_loop.run_app(&mut app).map_err(Into::into);
-    } else if let Some(p) = files.into_iter().next().filter(|p| companion::native(p)) {
-        app.open(p, !app.benchmark)
-    }
-    app.notice = notice;
+    app.quick.child = quick;
+    app.selection(files);
     event_loop.run_app(&mut app)?;
     Ok(())
 }

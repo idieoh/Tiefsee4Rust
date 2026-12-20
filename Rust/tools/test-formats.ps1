@@ -3,11 +3,11 @@
 param([string]$Exe = "$PSScriptRoot\..\dist-native\TiefseeRust.exe")
 $ErrorActionPreference = 'Stop'
 $fixtureDir = Join-Path $PSScriptRoot '..\..\Tests\Tiefsee.Tests\TestData'
-$allow = (Get-Content -LiteralPath "$PSScriptRoot\..\..\Www\ts\Config.ts" -Raw -Encoding utf8 -ErrorAction Stop)
-$img = ($allow -split 'this\._allowFile_img = \[')[1].Split(']')[0]
-$formats = [regex]::Matches($img,'ext: "([^"]+)"') | ForEach-Object { $_.Groups[1].Value }
+$source = Get-Content -LiteralPath "$PSScriptRoot\..\src\decode.rs" -Raw -Encoding utf8 -ErrorAction Stop
+$formats = [regex]::Match($source,'pub const EXT: &str = "([^"]+)"').Groups[1].Value.Split(' ')
+if ($formats.Count -lt 65) { throw 'Could not read the native image extensions' }
 $fixtures = Get-ChildItem -File -LiteralPath $fixtureDir | Where-Object { $_.Extension.TrimStart('.') -in $formats }
-if ($fixtures.Count -lt 63) {throw 'Test data or upstream format list is incomplete'}
+if ($fixtures.Count -lt 63) {throw 'Test data or native format list is incomplete'}
 $lines = & $Exe --inspect $fixtures.FullName | ForEach-Object {$_}
 if ($LASTEXITCODE -ne 0 -or $lines.Count -ne $fixtures.Count) {throw 'Unexpected decoder exit or incomplete report'}
 $decoded = @{}

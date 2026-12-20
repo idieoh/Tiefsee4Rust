@@ -1,0 +1,141 @@
+ · 尚未儲存	 · Unsaved	 · 未保存	 · 未保存	 · Не сохранено
+..   上層資料夾	..   Parent folder	..   上级文件夹	..   親フォルダー	..   Вверх
+1   /   0   /   雙擊	1 / 0 / Double click	1 / 0 / 双击	1 / 0 / ダブルクリック	1 / 0 / Двойной щелчок
+GPU 加速	GPU acceleration	GPU 加速	GPU アクセラレーション	Ускорение GPU
+GPU 啟動中，暫用 CPU 繪圖	Starting GPU, drawing with CPU	正在启动 GPU，暂用 CPU	GPU 準備中、CPU を使用	Запуск GPU, пока используется ЦП
+O   /   拖放	O / Drop	O / 拖放	O / ドロップ	O / Перетащить
+O  開啟檔案       ←  →  切換檔案	O  Open     ← →  Browse	O  打开     ← →  切换文件	O  開く     ← →  ファイルの移動	O  Открыть    ← →  Листать
+上一幀	Prev frame	上一帧	前のフレーム	Пред. кадр
+上一張  ←	Previous  ←	上一张  ←	前へ  ←	Назад  ←
+上一張與下一張循環切換	Wrap around at either end	循环切换图片	最初と最後でループ	Переход по кругу
+下一幀	Next frame	下一帧	次のフレーム	След. кадр
+下一張  →	Next  →	下一张  →	次へ  →	Далее  →
+以游標為中心縮放、平移	Zoom at cursor, pan	以光标为中心缩放、平移	カーソル位置で拡大、移動	Масштаб и сдвиг
+使用清單檢視	List view	列表视图	リスト表示	Список
+修改時間	Last Write Time	修改时间	更新時間	Время изменения
+停止投影片	Stop slideshow	停止幻灯片	スライドショーを停止	Остановить показ
+像素	Pixels	像素	ピクセル	Пиксели
+像素模式	Pixel mode	像素模式	ピクセルモード	Режим пикселей
+儲存  Ctrl+S	Save  Ctrl+S	保存  Ctrl+S	保存  Ctrl+S	Сохранить  Ctrl+S
+儲存文件  Ctrl+S	Save document  Ctrl+S	保存文档  Ctrl+S	文書を保存  Ctrl+S	Сохранить документ  Ctrl+S
+全螢幕  F11	Full Screen  F11	全屏  F11	全画面表示  F11	Полноэкранный режим  F11
+分類	Group	分组	グループ	Группа
+切換圖片、跳到首尾	Navigate, first or last	切换图片、跳到首尾	前後、先頭・末尾	Листать, в начало или конец
+副檔名	Extension	扩展名	拡張子	Расширение
+功能、設定、縮圖、圖片資訊	Menu, settings, grid, info	菜单、设置、缩略图、信息	メニュー、設定、一覧、情報	Меню, настройки, сетка, сведения
+功能選單  M / 右鍵	Menu  M / Right click	菜单  M / 右键	メニュー  M / 右クリック	Меню  M / Правая кнопка
+動畫影格	Frames	动画帧	フレーム	Кадры
+升冪 ↑	Ascending ↑	升序 ↑	昇順 ↑	По возрастанию ↑
+即時	Live	实时	ライブ	В реальном времени
+原始尺寸  1	Actual size  1	原始尺寸  1	原寸大  1	Исходный размер  1
+原始尺寸、符合視窗、切換	Actual size, fit, toggle	原始大小、适应、切换	原寸大、全体表示、切替	Оригинал, вписать, переключить
+另存 PNG	Save PNG	另存 PNG	PNG で保存	Сохранить PNG
+另存圖片  Ctrl+S	Save image  Ctrl+S	图片另存为  Ctrl+S	画像を保存  Ctrl+S	Сохранить  Ctrl+S
+另存此幀 PNG	Save frame as PNG	另存此帧 PNG	フレームを PNG で保存	Сохранить кадр PNG
+圖片資訊	Image info	图片信息	画像情報	Сведения
+圖片資訊  I	Image info  I	图片信息  I	画像情報  I	Сведения  I
+在資料夾顯示	Show in folder	在文件夹中显示	フォルダーで表示	Показать в папке
+垂直翻轉  V	Flip vertically  V	垂直翻转  V	上下反転  V	По вертикали  V
+大小	Size	大小	サイズ	Размер
+大量瀏覽  G	Gallery  G	批量浏览  G	一括表示  G	Галерея  G
+套用並儲存	Apply and save	应用并保存	適用して保存	Сохранить
+套用新檔名	Apply name	应用新文件名	名前を適用	Применить имя
+存取時間	Last accessed	访问时间	アクセス日時	Дата доступа
+將圖片複製到剪貼簿，選擇網站後在預設瀏覽器貼上。程式不會自動上傳圖片。	Copy the image, open a site and paste in your browser. No automatic upload.	复制图片后在浏览器粘贴。不会自动上传。	画像をコピーしてブラウザーで貼り付けます。自動送信はしません。	Скопируйте и вставьте изображение в браузере. Автозагрузки нет.
+已開啟，使用 GPU 繪圖和縮放	GPU rendering and scaling	使用 GPU 绘图和缩放	GPU で描画と拡大縮小	Отрисовка и масштаб на GPU
+已關閉，使用 CPU 繪圖和縮放	CPU rendering and scaling	使用 CPU 绘图和缩放	CPU で描画と拡大縮小	Отрисовка и масштаб на ЦП
+建立時間	Created	创建时间	作成日時	Дата создания
+影像與檢視	Image	图像与视图	画像表示	Изображение
+復原重新命名	Undo rename	撤销重命名	名前を戻す	Вернуть имя
+循環	Loop	循环	ループ	Повтор
+快捷鍵	Shortcuts	快捷键	ショートカット	Сочетания клавиш
+快捷鍵  F1	Shortcuts  F1	快捷键  F1	ショートカット  F1	Сочетания клавиш  F1
+快速瀏覽	Gallery	快速浏览	一覧	Галерея
+快速瀏覽  G	Gallery  G	快速浏览  G	一覧  G	Галерея  G
+投影片  F5	Slideshow  F5	幻灯片  F5	スライドショー  F5	Слайд-шоу  F5
+拖放圖片、影片、文件或壓縮檔，或按 O 選擇檔案	Drop an image, video, document or archive, or press O	拖放图片、视频、文档或压缩包，或按 O 选择文件	画像、動画、文書、書庫をドロップ、または O キーで開く	Перетащите изображение, видео, документ или архив либо нажмите O
+拖曳檔案到其他程式	Drag file to another app	拖动文件到其他程序	他のアプリにドラッグ	Перетащить в другое приложение
+播放	Play	播放	再生	Воспроизвести
+播放 / 暫停	Play / Pause	播放 / 暂停	再生 / 一時停止	Пуск / Пауза
+播放 / 暫停  Space	Play / Pause  Space	播放 / 暂停  Space	再生 / 一時停止  Space	Пуск / Пауза  Space
+播放投影片	Start slideshow	播放幻灯片	スライドショー開始	Слайд-шоу
+操作對象是整份文件或壓縮檔。	Actions apply to the entire file.	操作对象是整个文档或压缩包。	ファイル全体が対象です。	Действие относится ко всему файлу.
+收藏	Favorites	收藏	お気に入り	Избранное
+收藏  Ctrl+D	Favorites  Ctrl+D	收藏  Ctrl+D	お気に入り  Ctrl+D	Избранное  Ctrl+D
+收藏檔案	Add file	收藏文件	ファイルを追加	Добавить файл
+收藏與分類	Favorites	收藏与分组	お気に入り	Избранное
+收藏資料夾	Add folder	收藏文件夹	フォルダーを追加	Добавить папку
+放大  ＋	Zoom In  ＋	放大  ＋	拡大  ＋	Увеличить  ＋
+文件內文 · 唯讀	Text · Read only	文档正文 · 只读	本文 · 読み取り専用	Текст · Только чтение
+文件與壓縮檔依頁碼排列，可在縮圖檢視反轉順序。	Reverse page order in the gallery.	可在缩略图视图中反转页序。	一覧でページ順を逆にできます。	Обратный порядок доступен в галерее.
+旋轉、像素模式、切換背景	Rotate, pixels, background	旋转、像素、背景	回転、ピクセル、背景	Поворот, пиксели, фон
+暫停	Pause	暂停	一時停止	Пауза
+暫停播放、全螢幕	Pause, full screen	暂停、全屏	一時停止、全画面	Пауза, полный экран
+檔名	File Name	文件名	ファイル名	Имя файла
+檔名 ↑	Name ↑	文件名 ↑	名前 ↑	Имя ↑
+檔名 ↓	Name ↓	文件名 ↓	名前 ↓	Имя ↓
+檔案	File	文件	ファイル	Файл
+檔案、面板、投影片	Files, panels, slideshow	文件、面板、幻灯片	ファイル、パネル、スライド	Файлы, панели, слайд-шоу
+檔案排序	Sort files	文件排序	並べ替え	Сортировка
+檔案操作	File actions	文件操作	ファイル操作	Файлы
+檔案操作  F2	File actions  F2	文件操作  F2	ファイル操作  F2	Файлы  F2
+檔案與設定	Files and settings	文件与设置	ファイルと設定	Файлы и параметры
+檔案與資料夾	Files and folders	文件与文件夹	ファイルとフォルダー	Файлы и папки
+檔案與資料夾  F4	Files and folders  F4	文件与文件夹  F4	ファイルとフォルダー  F4	Файлы и папки  F4
+檢視與自動播放	View and playback	视图与自动播放	表示と再生	Вид и показ
+水平翻轉  H	Flip horizontally  H	水平翻转  H	左右反転  H	По горизонтали  H
+水平翻轉、垂直翻轉、逆時針旋轉	Flip X, flip Y, rotate left	水平翻转、垂直翻转、左旋	左右反転、上下反転、左回転	Отражения, поворот влево
+淺色圖片背景	Light image background	浅色图片背景	明るい画像背景	Светлый фон
+清單	List	列表	リスト	Список
+清除	Clear	清除	クリア	Очистить
+滾輪   /   左鍵拖曳	Wheel / Drag	滚轮 / 拖动	ホイール / ドラッグ	Колесо / Перетаскивание
+瀏覽與收藏	Browse	浏览与收藏	閲覧とお気に入り	Просмотр
+無法播放，請確認 Windows 已支援此編碼	Unsupported media or missing Windows codec	无法播放，请检查 Windows 编解码器	再生できません。コーデックを確認してください	Не удалось воспроизвести. Проверьте кодек.
+無預覽	No preview	无预览	プレビューなし	Нет эскиза
+目前語言	Language	语言	言語	Язык
+秒換一張	seconds	秒	秒	сек.
+移到資源回收筒	Move to Recycle Bin	移到回收站	ごみ箱に移動	В корзину
+移除	Remove	移除	削除	Удалить
+符合視窗  0	Fit window  0	适应窗口  0	全体表示  0	Вписать  0
+篩選文字	Filter text	筛选文字	テキスト検索	Фильтр текста
+篩選檔名與資料夾	Filter files and folders	筛选文件和文件夹	ファイル名を絞り込む	Фильтр файлов и папок
+線上搜圖	Image search	在线搜图	画像検索	Поиск по фото
+編輯	Edit	编辑	編集	Изменить
+縮圖	Grid	缩略图	サムネイル	Сетка
+縮圖欄數    0 代表自動	Columns (0 for auto)	缩略图列数（0 为自动）	列数（0 は自動）	Столбцы (0 — авто)
+縮小  −	Zoom Out  −	缩小  −	縮小  −	Уменьшить  −
+背景、像素模式、縮圖與投影片	Background, pixels, gallery and slideshow	背景、像素、缩略图和幻灯片	背景、ピクセル、一覧、スライド	Фон, пиксели, галерея, показ
+複製圖片	Copy image	复制图片	画像をコピー	Копировать изображение
+複製完整路徑	Copy path	复制路径	パスをコピー	Копировать путь
+複製檔名	Copy File Name	复制文件名	コピーファイル名	Копировать имя файла
+複製檔案	Copy File	复制文件	コピーファイル	Копировать файл
+複製與剪貼簿	Clipboard	复制与剪贴板	クリップボード	Буфер обмена
+複製選單	Copy menu	复制菜单	コピー	Копирование
+視窗置頂	Always on top	窗口置顶	常に手前に表示	Поверх окон
+視窗開啟時，在檔案總管按住空白鍵預覽	Hold Space in Explorer while viewer is open	窗口打开时，在资源管理器按住空格预览	起動中はエクスプローラーで空白を長押ししてプレビュー	Удерживайте пробел в Проводнике при открытом окне
+設定	Setting	设置	設定	Настройки
+設定  S	Setting  S	设置  S	設定  S	Настройки  S
+設定已儲存	Saved	设置已保存	保存しました	Сохранено
+設定會自動儲存，下次開啟時沿用	Changes are saved automatically	设置将自动保存	設定は自動保存されます	Настройки сохраняются автоматически
+請先開啟圖片	Open an image first	请先打开图片	画像を開いてください	Откройте изображение
+請開啟多幀動圖。	Open an animation first.	请先打开动画。	アニメーションを開いてください。	Откройте анимацию.
+讀取中…	Loading…	读取中…	読み込み中…	Загрузка…
+貼上  Ctrl+V	Paste  Ctrl+V	粘贴  Ctrl+V	貼り付け  Ctrl+V	Вставить  Ctrl+V
+貼上圖片或檔案	Paste image or file	粘贴图片或文件	画像やファイルを貼り付け	Вставить изображение или файл
+資料夾	Folder	文件夹	フォルダ	Папка
+輸入分類名稱	Group name	输入分组名称	グループ名	Название группы
+返回	Back	返回	戻る	Назад
+逆時針旋轉  L	Rotate left  L	逆时针旋转  L	左回転  L	Поворот влево  L
+重新命名	Rename	重命名	名前の変更	Переименовать
+重新載入	Reload	重新载入	リロード	Перезагрузить
+重設變形	Reset transform	重置变形	変形をリセット	Сбросить вид
+開啟新視窗	New window	打开新窗口	新しいウィンドウ	Новое окно
+開啟檔案	Open file	打开文件	ファイルを開く	Открыть файл
+開啟檔案  O	Open file  O	打开文件  O	ファイルを開く  O	Открыть файл  O
+關閉  Esc	Close  Esc	关闭  Esc	閉じる  Esc	Закрыть  Esc
+關閉選單  Esc	Close menu  Esc	关闭菜单  Esc	メニューを閉じる  Esc	Закрыть меню  Esc
+降冪 ↓	Descending ↓	降序 ↓	降順 ↓	По убыванию ↓
+靜音	Mute	静音	ミュート	Выключить звук
+順時針旋轉  R	Rotate right  R	顺时针旋转  R	右回転  R	Поворот вправо  R
+預覽	Preview	预览	プレビュー	Просмотр
+顯示左側縮圖列	Show thumbnail strip	显示左侧缩略图栏	左側にサムネイルを表示	Панель эскизов слева

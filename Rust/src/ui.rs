@@ -1,12 +1,17 @@
-use crate::{companion::Page, view::View};
+use crate::language::tr;
+use crate::{
+    desk::{Command, Tool, Workspace},
+    view::View,
+};
 use egui::{
     Align2, Button, Color32, FontId, Pos2, Rect, RichText, Stroke, TextureId, Ui, pos2, vec2,
 };
+pub const STRIP: f32 = 114.;
 pub const TOP: f32 = 52.;
 pub const BOTTOM: f32 = 32.;
 const BG: Color32 = Color32::from_rgb(17, 20, 25);
-const PANEL: Color32 = Color32::from_rgb(31, 39, 43);
-const ACCENT: Color32 = Color32::from_rgb(0, 200, 255);
+pub const PANEL: Color32 = Color32::from_rgb(31, 39, 43);
+pub const ACCENT: Color32 = Color32::from_rgb(0, 200, 255);
 // Default theme in Config.ts and SettingWindow.scss (.switch, --color-primary).
 const PRIMARY: Color32 = Color32::from_rgb(10, 178, 255);
 const MUTED: Color32 = Color32::from_rgb(163, 175, 191);
@@ -35,7 +40,9 @@ pub enum Action {
     GalleryLayout,
     Pick(usize),
     Dismiss,
-    Show(Page),
+    Tool(Tool),
+    Run(Command),
+    Save,
     MirrorX,
     MirrorY,
     CounterClockwise,
@@ -54,7 +61,6 @@ pub struct Panel<'a> {
     pub paused: bool,
     pub settings: bool,
     pub menu: bool,
-    pub native_only: bool,
     pub meta: Option<&'a [(String, String)]>,
     pub notice: &'a str,
     pub note: &'a str,
@@ -83,6 +89,14 @@ pub fn fonts(ctx: &egui::Context) {
     ctx.set_fonts(f);
     ctx.style_mut(|s| {
         s.animation_time = 0.;
+        s.visuals.override_text_color = Some(Color32::from_rgb(226, 232, 236));
+        s.visuals.selection.bg_fill = Color32::from_rgb(11, 89, 118);
+        s.visuals.widgets.inactive.bg_fill = Color32::from_rgb(42, 54, 61);
+        s.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(42, 54, 61);
+        s.visuals.widgets.inactive.bg_stroke = Stroke::NONE;
+        s.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(53, 65, 78);
+        s.spacing.interact_size.y = 24.;
+
         s.visuals.widgets.hovered.bg_fill = Color32::from_rgb(53, 65, 78);
         s.visuals.widgets.hovered.bg_stroke = Stroke::NONE;
     });
@@ -105,12 +119,49 @@ fn button(ui: &mut Ui, rect: Rect, s: &str, active: bool, tip: &str) -> bool {
     };
     ui.put(rect, b).on_hover_text(tip).clicked()
 }
+
+pub fn toggle_switch(
+    ui: &mut Ui,
+    rect: Rect,
+    id: egui::Id,
+    label: &str,
+    on: bool,
+) -> egui::Response {
+    let response = ui
+        .interact(rect, id, egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, label));
+    let radius = rect.height() * 0.5;
+    if on {
+        ui.painter().rect_filled(rect, radius, PRIMARY);
+    } else {
+        ui.painter().rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.0_f32, Color32::from_white_alpha(102)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    if response.has_focus() || response.hovered() {
+        ui.painter().rect_stroke(
+            rect.expand(2.),
+            radius + 2.,
+            Stroke::new(1.0_f32, WHITE),
+            egui::StrokeKind::Outside,
+        );
+    }
+    let offset = (rect.width() - rect.height()) * 0.5;
+    ui.painter().circle_filled(
+        rect.center() + vec2(if on { offset } else { -offset }, 0.),
+        radius * 0.5,
+        WHITE,
+    );
+    response
+}
 impl Panel<'_> {
-    pub fn paint(
-        &self,
-        ctx: &egui::Context,
-        mut browser: Option<(&mut crate::gallery::Gallery, &[std::path::PathBuf], usize)>,
-    ) -> Option<Action> {
+    pub fn paint(&self, ctx: &egui::Context, mut browser: Option<Workspace<'_>>) -> Option<Action> {
+        use crate::desk::Tool as T;
         use Action::*;
         let mut action = None;
         egui::CentralPanel::default()
@@ -128,14 +179,18 @@ impl Panel<'_> {
                 } else {
                     Rect::from_min_max(pos2(0., TOP), pos2(w, h - BOTTOM))
                 };
+                let mut image_canvas = canvas;
+                if browser.as_ref().is_some_and(|b| b.gallery.rail) {
+                    image_canvas.min.x += STRIP;
+                }
                 if self.light && !self.software && self.texture.is_some() {
                     ui.painter()
-                        .rect_filled(canvas, 0., Color32::from_rgb(226, 231, 237));
+                        .rect_filled(image_canvas, 0., Color32::from_rgb(226, 231, 237));
                 }
                 if let Some(t) = self.texture {
                     ui.painter().image(
                         t,
-                        canvas,
+                        image_canvas,
                         Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
                         Color32::WHITE,
                     );
@@ -172,18 +227,14 @@ impl Panel<'_> {
                         ui,
                         c + vec2(0., 20.),
                         Align2::CENTER_CENTER,
-                        if self.native_only {
-                            "拖放圖片、PDF、資料夾或壓縮檔，或按 O 選擇檔案"
-                        } else {
-                            "拖放圖片、影片、文件或壓縮檔，或按 O 選擇檔案"
-                        },
+                        tr("拖放圖片、影片、文件或壓縮檔，或按 O 選擇檔案"),
                         16.,
                         MUTED,
                     );
                     if button(
                         ui,
                         Rect::from_center_size(c + vec2(0., 76.), vec2(146., 40.)),
-                        "開啟檔案",
+                        tr("開啟檔案"),
                         true,
                         "O",
                     ) {
@@ -210,7 +261,7 @@ impl Panel<'_> {
                         ui,
                         rect.center() + vec2(0., 17.),
                         Align2::CENTER_CENTER,
-                        "O  開啟檔案       ←  →  切換檔案",
+                        tr("O  開啟檔案       ←  →  切換檔案"),
                         13.,
                         MUTED,
                     );
@@ -226,83 +277,120 @@ impl Panel<'_> {
                         0.,
                         PANEL,
                     );
-                    let mut add = |x: f32, width: f32, label: &str, a, selected, tip: &str| {
-                        if button(
-                            ui,
-                            Rect::from_min_size(pos2(x, 9.), vec2(width, 34.)),
-                            label,
-                            selected,
-                            tip,
-                        ) {
-                            action = Some(a)
+                    use crate::icons::Icon as I;
+                    let file_view = browser
+                        .as_ref()
+                        .is_some_and(|b| b.desk.doc.is_some() || b.desk.video.is_some());
+                    let doc = browser.as_ref().is_some_and(|b| b.desk.doc.is_some());
+                    let active = browser.as_ref().and_then(|b| b.desk.tool);
+                    let gallery = browser.as_ref().is_some_and(|b| b.gallery.visible);
+                    let mut x = 10.;
+                    let step = if w < 840. { 32. } else { 37. };
+                    let mut toolbar = vec![
+                        (I::Menu, Tools, self.menu, tr("功能選單  M / 右鍵")),
+                        (
+                            I::Panel,
+                            Tool(T::Panels),
+                            active == Some(T::Panels),
+                            tr("檔案與資料夾  F4"),
+                        ),
+                        (
+                            I::Favorite,
+                            Tool(T::Favorites),
+                            active == Some(T::Favorites),
+                            tr("收藏  Ctrl+D"),
+                        ),
+                        (I::Previous, Prev, false, tr("上一張  ←")),
+                        (I::Next, Next, false, tr("下一張  →")),
+                        (I::Open, Open, false, tr("開啟檔案  O")),
+                        (
+                            I::Sort,
+                            Tool(T::Sort),
+                            active == Some(T::Sort),
+                            tr("檔案排序"),
+                        ),
+                        (
+                            I::Copy,
+                            Tool(T::Copy),
+                            active == Some(T::Copy),
+                            tr("複製與剪貼簿"),
+                        ),
+                        (
+                            I::Files,
+                            Tool(T::Files),
+                            active == Some(T::Files),
+                            tr("檔案操作  F2"),
+                        ),
+                    ];
+                    if doc {
+                        toolbar.push((I::Save, Save, false, tr("儲存文件  Ctrl+S")))
+                    }
+                    if !file_view {
+                        if w >= 825. {
+                            toolbar.push((
+                                I::Search,
+                                Tool(T::Search),
+                                active == Some(T::Search),
+                                tr("線上搜圖"),
+                            ))
                         }
-                    };
-                    add(12., 64., "開啟", Open, true, "開啟檔案  O");
-                    add(84., 36., "←", Prev, false, "上一張  ←");
-                    add(122., 36., "→", Next, false, "下一張  →");
-                    add(164., 57., "功能", Tools, self.menu, "功能選單  M / 右鍵");
-                    if w >= 1070. || (w >= 900. && self.native_only) {
-                        add(
-                            if self.native_only { 226. } else { 314. },
-                            64.,
-                            "縮圖",
-                            Gallery,
-                            browser.as_ref().is_some_and(|(g, _, _)| g.visible),
-                            "快速瀏覽  G",
-                        );
+                        toolbar.extend([
+                            (I::Grid, Gallery, gallery, tr("大量瀏覽  G")),
+                            (I::Info, Details, self.meta.is_some(), tr("圖片資訊  I")),
+                            (I::Turn, Rotate, false, tr("順時針旋轉  R")),
+                            (I::Fit, Fit, self.v.fit, tr("符合視窗  0")),
+                        ]);
+                        if w >= 825. {
+                            toolbar.extend([
+                                (I::ZoomOut, ZoomOut, false, tr("縮小  −")),
+                                (I::ZoomIn, ZoomIn, false, tr("放大  ＋")),
+                            ]);
+                        }
+                        if self.animated && w >= 880. {
+                            toolbar.push((
+                                if self.paused { I::Play } else { I::Pause },
+                                Pause,
+                                false,
+                                tr("播放 / 暫停  Space"),
+                            ))
+                        }
                     }
-                    if w >= 1070. && self.native_only {
-                        add(
-                            296.,
-                            88.,
-                            "圖片資訊",
-                            Details,
-                            self.meta.is_some(),
-                            "圖片資訊  I",
-                        );
+                    for (icon, cmd, selected, tip) in toolbar {
+                        if icon.button(
+                            ui,
+                            Rect::from_min_size(pos2(x, 8.), vec2(step - 2., 36.)),
+                            tip,
+                            selected,
+                        ) {
+                            action = Some(cmd)
+                        }
+                        x += step;
                     }
-                    if w >= 950. && !self.native_only {
-                        add(
-                            226.,
-                            82.,
-                            "完整介面",
-                            Show(Page::Full),
+                    if !file_view
+                        && button(
+                            ui,
+                            Rect::from_min_size(pos2(x + 3., 9.), vec2(78., 34.)),
+                            &format!("{:.1}%", self.v.zoom * 100.),
                             false,
-                            "完整介面  F4",
-                        );
-                    }
-                    let x = (w * 0.5 - 140.).max(228.);
-                    add(x, 32., "−", ZoomOut, false, "縮小  -");
-                    add(
-                        x + 34.,
-                        80.,
-                        &format!("{:.1}%", self.v.zoom * 100.),
-                        Actual,
-                        false,
-                        "原始尺寸  1",
-                    );
-                    add(x + 116., 32., "＋", ZoomIn, false, "放大  +");
-                    add(x + 156., 54., "適合", Fit, self.v.fit, "符合視窗  0");
-                    add(x + 214., 54., "旋轉", Rotate, false, "順時針旋轉  R");
-                    if w > 1020. && self.animated {
-                        add(
-                            w - 366.,
-                            58.,
-                            if self.paused { "播放" } else { "暫停" },
-                            Pause,
-                            false,
-                            "空白鍵",
+                            tr("原始尺寸  1"),
                         )
+                    {
+                        action = Some(Actual)
                     }
-                    if w > 900. {
-                        add(w - 302., 57., "背景", Background, self.light, "切換背景  B")
+                    for (offset, icon, cmd, on, tip) in [
+                        (146., I::Full, Full, false, tr("全螢幕  F11")),
+                        (105., I::Settings, Settings, self.settings, tr("設定  S")),
+                        (56., I::Help, Help, self.help, tr("快捷鍵  F1")),
+                    ] {
+                        if icon.button(
+                            ui,
+                            Rect::from_min_size(pos2(w - offset, 8.), vec2(38., 36.)),
+                            tip,
+                            on,
+                        ) {
+                            action = Some(cmd)
+                        }
                     }
-                    if w > 780. {
-                        add(w - 240., 57., "像素", Pixel, self.v.pixel, "最近鄰取樣  P");
-                    }
-                    add(w - 179., 58., "全螢幕", Full, false, "F11");
-                    add(w - 116., 58., "設定", Settings, self.settings, "設定  S");
-                    add(w - 50., 38., "?", Help, self.help, "快捷鍵  F1");
                     let y = h - BOTTOM * 0.5;
                     txt(
                         ui,
@@ -321,11 +409,11 @@ impl Panel<'_> {
                         MUTED,
                     );
                     let mode = if self.v.pixel {
-                        "像素"
+                        tr("像素")
                     } else if self.hq {
                         "Lanczos3"
                     } else {
-                        "即時"
+                        tr("即時")
                     };
                     let gpu = if self.software || w > 1040. {
                         self.backend
@@ -341,12 +429,13 @@ impl Panel<'_> {
                         MUTED,
                     );
                 }
-                if let Some((g, files, pos)) = browser.as_mut()
-                    && g.visible
-                {
-                    action = g
-                        .paint(ui, canvas, files, *pos, self.native_only)
-                        .or(action);
+                if let Some(b) = browser.as_mut() {
+                    let blocked = self.menu
+                        || self.settings
+                        || self.meta.is_some()
+                        || self.help
+                        || b.desk.tool.is_some();
+                    action = b.content(ui, canvas, blocked).or(action);
                 }
                 if let Some(fields) = self.meta {
                     let b = Rect::from_min_max(
@@ -358,7 +447,7 @@ impl Panel<'_> {
                         ui,
                         b.min + vec2(16., 24.),
                         Align2::LEFT_CENTER,
-                        "圖片資訊",
+                        tr("圖片資訊"),
                         18.,
                         WHITE,
                     );
@@ -367,7 +456,7 @@ impl Panel<'_> {
                         Rect::from_min_size(b.min + vec2(320., 8.), vec2(42., 32.)),
                         "×",
                         false,
-                        "關閉  Esc",
+                        tr("關閉  Esc"),
                     ) {
                         action = Some(Details)
                     }
@@ -378,7 +467,7 @@ impl Panel<'_> {
                             .id_salt("info-scroll")
                             .show(ui, |ui| {
                                 if fields.is_empty() {
-                                    ui.label("讀取中…");
+                                    ui.label(tr("讀取中…"));
                                 }
                                 for (label, value) in fields {
                                     ui.label(RichText::new(label).size(13.).color(ACCENT));
@@ -395,7 +484,7 @@ impl Panel<'_> {
                     });
                 }
                 if self.menu {
-                    let width = if self.native_only { 206. } else { 582. };
+                    let width = 582.;
                     let b = Rect::from_min_size(pos2(12., canvas.top() + 6.), vec2(width, 296.));
                     ui.painter().rect_filled(b, 7., PANEL);
                     ui.painter().rect_stroke(
@@ -405,14 +494,9 @@ impl Panel<'_> {
                         egui::StrokeKind::Inside,
                     );
                     let at = |x, y| b.min + vec2(x, y);
-                    for (i, label) in [
-                        "Rust 原生檢視",
-                        "進階瀏覽 · WebView2",
-                        "完整介面 · WebView2",
-                    ]
-                    .into_iter()
-                    .take(if self.native_only { 1 } else { 3 })
-                    .enumerate()
+                    for (i, label) in [tr("影像與檢視"), tr("瀏覽與收藏"), tr("檔案與設定")]
+                        .into_iter()
+                        .enumerate()
                     {
                         txt(
                             ui,
@@ -424,33 +508,41 @@ impl Panel<'_> {
                         );
                     }
                     let items = [
-                        ("水平翻轉  H", MirrorX, self.v.flips[0]),
-                        ("垂直翻轉  V", MirrorY, self.v.flips[1]),
-                        ("逆時針旋轉  L", CounterClockwise, false),
-                        ("重設變形", ResetView, false),
-                        ("視窗置頂", Pin, self.v.pinned),
-                        ("快速瀏覽  G", Gallery, false),
-                        ("圖片資訊  I", Details, false),
-                        ("檔案與資料夾面板", Show(Page::Panels), false),
-                        ("大量瀏覽", Show(Page::Bulk), false),
-                        ("進階資訊與 AI", Show(Page::Info), false),
-                        ("收藏", Show(Page::Favorites), false),
-                        ("檔案排序", Show(Page::Sort), false),
-                        ("解析多幀圖片", Show(Page::Frames), false),
-                        ("線上搜圖", Show(Page::Search), false),
-                        ("開啟完整介面  F4", Show(Page::Full), false),
-                        ("檔案操作  F2", Show(Page::Files), false),
-                        ("複製選單", Show(Page::Copy), false),
-                        ("載入剪貼簿", Show(Page::Clipboard), false),
-                        ("版面配置", Show(Page::Layout), false),
-                        ("所有設定", Show(Page::Settings), false),
-                        ("關閉選單  Esc", Tools, false),
+                        (tr("水平翻轉  H"), MirrorX, self.v.flips[0]),
+                        (tr("垂直翻轉  V"), MirrorY, self.v.flips[1]),
+                        (tr("逆時針旋轉  L"), CounterClockwise, false),
+                        (tr("重設變形"), ResetView, false),
+                        (tr("視窗置頂"), Pin, self.v.pinned),
+                        (tr("快速瀏覽  G"), Gallery, false),
+                        (tr("圖片資訊  I"), Details, false),
+                        (tr("檔案與資料夾  F4"), Tool(T::Panels), false),
+                        (tr("動畫影格"), Tool(T::Frames), false),
+                        (tr("收藏與分類"), Tool(T::Favorites), false),
+                        (tr("檔案排序"), Tool(T::Sort), false),
+                        (tr("線上搜圖"), Tool(T::Search), false),
+                        (tr("檢視與自動播放"), Tool(T::Layout), false),
+                        (
+                            tr("投影片  F5"),
+                            Run(Command::Slide),
+                            browser.as_ref().is_some_and(|b| b.desk.slide.is_some()),
+                        ),
+                        (tr("檔案操作  F2"), Tool(T::Files), false),
+                        (tr("複製選單"), Tool(T::Copy), false),
+                        (tr("貼上  Ctrl+V"), Run(Command::Paste), false),
+                        (tr("在資料夾顯示"), Run(Command::Reveal), false),
+                        (
+                            if browser.as_ref().is_some_and(|b| b.desk.doc.is_some()) {
+                                tr("儲存文件  Ctrl+S")
+                            } else {
+                                tr("另存圖片  Ctrl+S")
+                            },
+                            Save,
+                            false,
+                        ),
+                        (tr("設定  S"), Settings, false),
+                        (tr("關閉選單  Esc"), Tools, false),
                     ];
-                    for (i, (label, cmd, selected)) in items
-                        .into_iter()
-                        .take(if self.native_only { 7 } else { 21 })
-                        .enumerate()
-                    {
+                    for (i, (label, cmd, selected)) in items.into_iter().enumerate() {
                         let rect = Rect::from_min_size(
                             at(10. + 188. * (i / 7) as f32, 42. + 35. * (i % 7) as f32),
                             vec2(180., 32.),
@@ -463,15 +555,13 @@ impl Panel<'_> {
                 if !self.notice.is_empty() {
                     let rect =
                         Rect::from_center_size(pos2(w * 0.5, h - BOTTOM - 27.), vec2(520., 40.));
-                    if button(ui, rect, self.notice, true, "關閉  Esc") {
+                    if button(ui, rect, self.notice, true, tr("關閉  Esc")) {
                         action = Some(Dismiss)
                     }
                 }
                 if self.settings {
-                    let b = Rect::from_min_size(
-                        pos2(w - 368., canvas.top() + 12.),
-                        vec2(350., if self.native_only { 176. } else { 220. }),
-                    );
+                    let b =
+                        Rect::from_min_size(pos2(w - 368., canvas.top() + 12.), vec2(350., 268.));
                     ui.painter().rect_filled(b, 7., PANEL);
                     ui.painter().rect_stroke(
                         b,
@@ -480,13 +570,20 @@ impl Panel<'_> {
                         egui::StrokeKind::Inside,
                     );
                     let at = |x, y| b.min + vec2(x, y);
-                    txt(ui, at(20., 27.), Align2::LEFT_CENTER, "設定", 20., WHITE);
+                    txt(
+                        ui,
+                        at(20., 27.),
+                        Align2::LEFT_CENTER,
+                        tr("設定"),
+                        20.,
+                        WHITE,
+                    );
                     if button(
                         ui,
                         Rect::from_center_size(at(320., 27.), vec2(32., 30.)),
                         "×",
                         false,
-                        "關閉  Esc",
+                        tr("關閉  Esc"),
                     ) {
                         action = Some(Settings)
                     }
@@ -498,72 +595,65 @@ impl Panel<'_> {
                         ui,
                         at(20., 83.),
                         Align2::LEFT_CENTER,
-                        "GPU 加速",
+                        tr("GPU 加速"),
                         16.,
                         WHITE,
                     );
                     let switch = Rect::from_center_size(at(300., 83.), vec2(50., 24.));
-                    let toggle = ui
-                        .interact(switch, egui::Id::new("gpu-switch"), egui::Sense::click())
-                        .on_hover_cursor(egui::CursorIcon::PointingHand);
-                    toggle.widget_info(|| {
-                        egui::WidgetInfo::selected(
-                            egui::WidgetType::Checkbox,
-                            true,
-                            !self.cpu,
-                            "GPU 加速",
-                        )
-                    });
-                    if self.cpu {
-                        ui.painter().rect_stroke(
-                            switch,
-                            12.,
-                            Stroke::new(1.0_f32, Color32::from_white_alpha(102)),
-                            egui::StrokeKind::Inside,
-                        );
-                    } else {
-                        ui.painter().rect_filled(switch, 12., PRIMARY);
-                    }
-                    if toggle.has_focus() {
-                        ui.painter().rect_stroke(
-                            switch.expand(3.),
-                            15.,
-                            Stroke::new(1.0_f32, WHITE),
-                            egui::StrokeKind::Outside,
-                        );
-                    }
-                    ui.painter().circle_filled(
-                        at(if self.cpu { 287. } else { 313. }, 83.),
-                        6.,
-                        WHITE,
+                    let toggle = toggle_switch(
+                        ui,
+                        switch,
+                        egui::Id::new("gpu-switch"),
+                        tr("GPU 加速"),
+                        !self.cpu,
                     );
                     if toggle.clicked() {
                         action = Some(ToggleGpu)
                     }
-                    if !self.native_only
-                        && button(
-                            ui,
-                            Rect::from_min_size(at(16., 173.), vec2(318., 33.)),
-                            "開啟完整設定（WebView2）",
-                            false,
-                            "介面、快捷鍵、QuickLook、外掛",
-                        )
-                    {
-                        action = Some(Show(Page::Settings))
+                    if button(
+                        ui,
+                        Rect::from_min_size(at(16., 173.), vec2(318., 33.)),
+                        tr("檢視與自動播放"),
+                        false,
+                        tr("背景、像素模式、縮圖與投影片"),
+                    ) {
+                        action = Some(Tool(T::Layout))
                     }
+                    let language = crate::language::index();
+                    txt(
+                        ui,
+                        at(20., 235.),
+                        Align2::LEFT_CENTER,
+                        tr("目前語言"),
+                        15.,
+                        WHITE,
+                    );
+                    let picker = Rect::from_min_size(at(135., 219.), vec2(196., 32.));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(picker), |ui| {
+                        egui::ComboBox::from_id_salt("language")
+                            .width(180.)
+                            .selected_text(crate::language::NAMES[language])
+                            .show_ui(ui, |ui| {
+                                for (i, name) in crate::language::NAMES.iter().enumerate() {
+                                    if ui.selectable_label(i == language, *name).clicked() {
+                                        action = Some(Run(Command::Language(i)))
+                                    }
+                                }
+                            });
+                    });
                     let desc = if self.software && !self.cpu {
-                        "GPU 啟動中，暫用 CPU 繪圖"
+                        tr("GPU 啟動中，暫用 CPU 繪圖")
                     } else if self.cpu {
-                        "已關閉，使用 CPU 繪圖和縮放"
+                        tr("已關閉，使用 CPU 繪圖和縮放")
                     } else {
-                        "已開啟，使用 GPU 繪圖和縮放"
+                        tr("已開啟，使用 GPU 繪圖和縮放")
                     };
                     txt(ui, at(20., 120.), Align2::LEFT_CENTER, desc, 14., MUTED);
                     txt(
                         ui,
                         at(20., 146.),
                         Align2::LEFT_CENTER,
-                        self.note,
+                        tr(self.note),
                         13.,
                         ACCENT,
                     );
@@ -572,21 +662,20 @@ impl Panel<'_> {
                     let b = Rect::from_center_size(canvas.center(), vec2(464., 300.));
                     ui.painter().rect_filled(b, 14., PANEL);
                     let a = b.left_top() + vec2(28., 26.);
-                    txt(ui, a, Align2::LEFT_CENTER, "快捷鍵", 18., ACCENT);
+                    txt(ui, a, Align2::LEFT_CENTER, tr("快捷鍵"), 18., ACCENT);
                     for (i, (k, t)) in [
-                        ("O   /   拖放", "開啟檔案"),
-                        ("←  →   /   Home  End", "切換圖片、跳到首尾"),
-                        ("滾輪   /   左鍵拖曳", "以游標為中心縮放、平移"),
-                        ("1   /   0   /   雙擊", "原始尺寸、符合視窗、切換"),
-                        ("R   /   P   /   B", "旋轉、像素模式、切換背景"),
-                        ("Space   /   F11", "暫停動畫、全螢幕"),
-                        if self.native_only {
-                            ("M   /   S   /   G   /   I", "功能、設定、縮圖、圖片資訊")
-                        } else {
-                            ("M   /   S   /   F4", "功能選單、設定、完整介面")
-                        },
-                        ("H   /   V   /   L", "水平翻轉、垂直翻轉、逆時針旋轉"),
-                        ("F1   /   Esc", "切換提示、返回或關閉"),
+                        (tr("O   /   拖放"), tr("開啟檔案")),
+                        ("←  →   /   Home  End", tr("切換圖片、跳到首尾")),
+                        (tr("滾輪   /   左鍵拖曳"), tr("以游標為中心縮放、平移")),
+                        (tr("1   /   0   /   雙擊"), tr("原始尺寸、符合視窗、切換")),
+                        ("R   /   P   /   B", tr("旋轉、像素模式、切換背景")),
+                        ("Space   /   F11", tr("暫停播放、全螢幕")),
+                        (
+                            "M   /   S   /   G   /   I",
+                            tr("功能、設定、縮圖、圖片資訊"),
+                        ),
+                        ("H   /   V   /   L", tr("水平翻轉、垂直翻轉、逆時針旋轉")),
+                        ("F2   /   F4   /   F5", tr("檔案、面板、投影片")),
                     ]
                     .iter()
                     .enumerate()

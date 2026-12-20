@@ -1,7 +1,7 @@
 #requires -Version 5.1
 # Checks the standalone folder without starting any compatibility components.
 [CmdletBinding()]
-param([string]$Directory, [switch]$Gui, [switch]$Portable)
+param([string]$Directory, [switch]$Gui, [switch]$Portable, [string]$VideoSample)
 $ErrorActionPreference = 'Stop'
 if (!$Directory) { $Directory = Join-Path $PSScriptRoot '..\dist-native' }
 $root = (Resolve-Path -LiteralPath $Directory).Path
@@ -12,7 +12,7 @@ $forbidden = '^(msedgewebview2|WebView2Loader|Microsoft\.Web\.WebView2.*|coreclr
 $blocked = @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object Name -Match $forbidden)
 if ($blocked.Count -or (Test-Path -LiteralPath (Join-Path $root 'full'))) {throw 'Unexpected companion, CLR or WebView components'}
 if (!$Portable) {
-    $tree = cargo tree --manifest-path "$PSScriptRoot\..\Cargo.toml" --locked --offline -e normal --prefix none
+    $tree = cargo tree --manifest-path "$PSScriptRoot\..\Cargo.toml" --locked --offline --all-features -e normal --prefix none
     if ($LASTEXITCODE -or ($tree -match '^(webview2.*|wry|tauri|web-view|cef) ')) {throw 'Could not verify native dependency tree'}
 }
 $sample = (Resolve-Path -LiteralPath (Join-Path $fixtures 'colors.png')).Path
@@ -61,6 +61,10 @@ function Test-Viewer([string]$File,[string]$Mode) {
             if ($File -eq $pdf) {
                 if ($text -notmatch "\t2400x1600\t1\tWindows PDF\ttrue\t\[0, 255, 0, 255\]") {throw $text}
             } elseif ($text -notmatch "\t96x64\t1\tarchive\t") {throw $text}
+        } elseif ($Mode -eq 'Video') {
+            if (!$seen.Count -or $text -notmatch 'media [1-9]\d*x[1-9]\d* [0-9]+\.[0-9]+/' -or !$seen.Contains('mfplay.dll')) {throw "No video playback: $text"}
+        } elseif ($Mode -eq 'Document') {
+            if (!$seen.Count -or $text -notmatch 'document paint') {throw "Document not painted: $text"}
         } else {
             if (!$seen.Count -or $text -notmatch '(GPU readback Ok|CPU readback Some)\(\[\d+, \d+, \d+, 255\]\)') {throw "No readback: $text"}
             if ($Mode -eq 'CPU' -and $text -match 'GPU ') {throw $text}
@@ -73,6 +77,7 @@ function Test-Viewer([string]$File,[string]$Mode) {
 $temp=Join-Path ([IO.Path]::GetTempPath()) ("Tiefsee-native-"+[guid]::NewGuid().ToString('N'))
 $zip="$temp.zip"
 $seven="$temp.7z"
+$markdown="$temp.md"
 try {
     Compress-Archive -LiteralPath $sample -DestinationPath $zip
     Test-Viewer $zip Inspect
@@ -85,13 +90,17 @@ try {
         Test-Viewer $seven Inspect
     }
     if ($Gui) {
+        Set-Content -LiteralPath $markdown -Encoding UTF8 -Value "# Tiefsee Rust`n`n- Local document"
+        Test-Viewer $markdown Document
+        if ($VideoSample) { Test-Viewer (Resolve-Path -LiteralPath $VideoSample).Path Video }
         Test-Viewer $sample CPU
         Test-Viewer $zip CPU
         Test-Viewer $pdf CPU
         if (!$Portable) { Test-Viewer $seven CPU }
+        Test-Viewer $pdf Auto
         Test-Viewer $sample Auto
         Test-Viewer $sample DX12
     }
 } finally {
-    foreach ($file in $zip,$seven) { if(Test-Path -LiteralPath $file){ Remove-Item -LiteralPath $file } }
+    foreach ($file in $zip,$seven,$markdown) { if(Test-Path -LiteralPath $file){ Remove-Item -LiteralPath $file } }
 }

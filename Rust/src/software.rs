@@ -13,12 +13,13 @@ use image::RgbaImage;
 use std::collections::HashMap;
 
 pub const PHOTO: TextureId = TextureId::User(u64::MAX);
+type SceneKey = (View, bool, bool, Option<Region>, u32, [u32; 2]);
 #[derive(Default)]
 pub struct Software {
     atlas: HashMap<TextureId, ColorImage>,
     backing: Vec<u32>,
     screen: Vec<u32>,
-    cached: Option<(View, bool, bool, Option<Region>, u32, u32)>,
+    cached: Option<SceneKey>,
 }
 pub struct Scene<'a> {
     pub view: View,
@@ -30,8 +31,8 @@ pub struct Scene<'a> {
     pub region: Option<Region>,
 }
 impl Software {
-    pub fn sample(&self, [width, _]: [u32; 2], y: u32) -> Option<[u8; 4]> {
-        self.screen.get((y * width + width / 2) as usize).map(|v| {
+    pub fn sample(&self, [width, _]: [u32; 2], x: u32, y: u32) -> Option<[u8; 4]> {
+        self.screen.get((y * width + x) as usize).map(|v| {
             let [_, r, g, b] = v.to_be_bytes();
             [r, g, b, 255]
         })
@@ -52,7 +53,7 @@ impl Software {
             scene.light,
             scene.region,
             scene.top,
-            h,
+            scene.size,
         );
         if self.cached != Some(key) {
             self.backing.resize(w as usize * h as usize, 0);
@@ -189,7 +190,8 @@ fn paint_image(buf: &mut [u32], s: &Scene<'_>, im: &RgbaImage) {
         } else {
             t + y0
         };
-        let idx = (y + s.top) as usize * s.size[0] as usize + x as usize;
+        let idx = (y + s.top) as usize * s.size[0] as usize
+            + (x + s.size[0].saturating_sub(v.screen[0])) as usize;
         if let Some(bg) = buf.get_mut(idx) {
             let a = p[3] as u32;
             let mix = |c: u8, shift: u32| {

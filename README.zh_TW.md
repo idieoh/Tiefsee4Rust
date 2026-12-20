@@ -1,8 +1,20 @@
 ﻿﻿[English](README.md) | 中文
 
-**Tiefsee4Rust** · [Windows 原生看圖程式、建置及移植進度](Docs/zh-TW/rust-viewer.md)
+# Tiefsee4Rust
 
-預設的 [Rust 原生版](Rust/tools/build.ps1) 不需要 WebView2 或 .NET。下方是原版 Tiefsee 的功能與下載資訊，未移植的功能暫時由選用的相容版提供。
+此開發分支將 [Tiefsee4](https://github.com/hbl917070/Tiefsee4) 移植到 Rust，使用 Windows 原生視窗、egui 及 CPU 或 GPU 繪圖。啟動看圖不需要 WebView2、.NET、Node.js 或背景常駐程式。尚在移植及驗證中，沒有發布正式版。
+
+請先閱讀 [操作、格式、建置與移植進度](Docs/zh-TW/rust-viewer.md)。在 Windows x64 準備 Rust、PowerShell 7.2 以上及 7-Zip 後，於儲存庫根目錄執行下列命令。
+
+~~~powershell
+pwsh -File .\Rust\tools\build.ps1
+.\Rust\dist-native\TiefseeRust.exe
+~~~
+
+請保留整個 `dist-native` 資料夾。按 O 開啟、G 瀏覽縮圖、S 切換 GPU 和語言。原生版的圖示、外部解碼器及套件授權見 [來源與授權](Rust/THIRD-PARTY.md)。本分支保留上游程式碼與測試資料供對照。
+
+<details>
+<summary>上游 Tiefsee4 的原始說明與下載資訊（適用於舊版 C# 程式）</summary>
 
 <p align="center">
 <img width="120" align="center" src="Assets/tiefseeLogo.png">
@@ -107,3 +119,5 @@ Tiefsee
 Tiefsee4 的原始碼以[MIT授權](/LICENSE)形式開源，<br>
 但另外安裝那些的擴充套件，並不屬於 Tiefsee4 專案的一部分，<br>
 他們都有各自的授權條款！
+
+</details>

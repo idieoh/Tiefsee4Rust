@@ -71,7 +71,6 @@ fn software_settings_and_toggle() {
             paused: false,
             settings,
             menu: false,
-            native_only: false,
             meta: None,
             notice: "",
             note: "設定會自動儲存，下次開啟時沿用",
@@ -146,4 +145,169 @@ fn software_settings_and_toggle() {
             assert!(frame(pos, Some(false), opened, cpu, software) == Some(action));
         }
     }
+}
+
+#[test]
+fn native_toolbar_panels_and_strip() {
+    let ctx = egui::Context::default();
+    ui::fonts(&ctx);
+    let mut gallery = gallery::Gallery::default();
+    let mut sw = software::Software::default();
+    let mut d = Desk::default();
+    d.group = "我的最愛".into();
+    d.prefs = Default::default();
+    gallery.rail = true;
+    let files = [
+        "colors.jpg",
+        "colors-orient-6.png",
+        "colors-alpha.png",
+        "colors.png",
+        "colors-orient-2.png",
+        "animation.gif",
+    ]
+    .map(PathBuf::from);
+    for (i, name) in files.iter().enumerate() {
+        gallery.accept(
+            &ctx,
+            0,
+            i,
+            Some(sample(name.to_str().unwrap()).frames.remove(0).0),
+        );
+    }
+    let im = sample("colors.jpg");
+    let mut v = View::default();
+    v.resize([1006, 676]);
+    v.reset(im.size);
+    v.scale(6., [503., 338.]);
+    let mut frame =
+        |pos: Pos2, down: Option<bool>, menu: bool, tool: Option<desk::Tool>, screenshot: &str| {
+            d.tool = tool;
+            let mut input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1120., 760.))),
+                ..Default::default()
+            };
+            input.events.push(Event::PointerMoved(pos));
+            if let Some(pressed) = down {
+                input.events.push(Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                })
+            }
+            let panel = ui::Panel {
+                v,
+                texture: Some(software::PHOTO),
+                empty: false,
+                message: "",
+                info: "96 × 64    ·    JPG    ·    image".into(),
+                index: "1 / 6".into(),
+                backend: "CPU",
+                animated: false,
+                paused: false,
+                settings: false,
+                menu,
+                meta: None,
+                notice: "",
+                note: "",
+                cpu: true,
+                software: true,
+                full: false,
+                light: false,
+                help: false,
+                hq: true,
+            };
+            let mut action = None;
+            let out = ctx.run(input, |c| {
+                action = panel.paint(
+                    c,
+                    Some(Workspace {
+                        gallery: &mut gallery,
+                        files: &files,
+                        pos: 0,
+                        desk: &mut d,
+                        path: Some(&files[0]),
+                        frame: 0,
+                        count: 1,
+                        album: false,
+                    }),
+                )
+            });
+            let screen = sw.paint(
+                &ctx,
+                out,
+                software::Scene {
+                    view: v,
+                    top: 52,
+                    size: [1120, 760],
+                    light: false,
+                    hq: true,
+                    region: None,
+                    source: Some(&im.frames[0].0),
+                },
+            );
+            if !screenshot.is_empty()
+                && let Some(dir) = std::env::var_os("TIEFSEE_TEST_RENDER")
+            {
+                let raw: Vec<_> = screen
+                    .iter()
+                    .flat_map(|v| {
+                        let [_, r, g, b] = v.to_be_bytes();
+                        [r, g, b]
+                    })
+                    .collect();
+                image::save_buffer(
+                    PathBuf::from(dir).with_file_name(screenshot),
+                    &raw,
+                    1120,
+                    760,
+                    image::ColorType::Rgb8,
+                )
+                .unwrap();
+            }
+            if !menu && tool.is_none() {
+                assert_eq!(screen[300 * 1120 + 300], 0x111419);
+                assert!(((screen[300 * 1120 + 370] >> 16) & 255) > 210);
+            }
+            action
+        };
+    for (pos, menu, expected) in [
+        (pos2(29., 25.), false, Action::Tools),
+        (pos2(100., 25.), false, Action::Tool(desk::Tool::Favorites)),
+        (pos2(321., 25.), false, Action::Tool(desk::Tool::Files)),
+        (pos2(55., 213.), false, Action::Pick(1)),
+        (pos2(280., 115.), true, Action::Tool(desk::Tool::Panels)),
+    ] {
+        frame(pos, None, menu, None, "");
+        frame(pos, Some(true), menu, None, "");
+        assert!(
+            frame(pos, Some(false), menu, None, "") == Some(expected),
+            "missed {pos:?}"
+        );
+    }
+    let away = pos2(1050., 620.);
+    frame(away, None, false, None, "native-toolbar.png");
+    frame(away, None, true, None, "native-menu.png");
+    for tool in [
+        desk::Tool::Layout,
+        desk::Tool::Files,
+        desk::Tool::Panels,
+        desk::Tool::Copy,
+        desk::Tool::Favorites,
+        desk::Tool::Frames,
+        desk::Tool::Search,
+        desk::Tool::Sort,
+    ] {
+        frame(away, None, false, Some(tool), "");
+        frame(
+            away,
+            None,
+            false,
+            Some(tool),
+            &format!("native-{tool:?}.png"),
+        );
+    }
+    language::set(4);
+    frame(away, None, true, None, "native-menu-ru.png");
+    language::set(0);
 }

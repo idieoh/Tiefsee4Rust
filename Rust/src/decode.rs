@@ -35,7 +35,7 @@ pub struct Picture {
     pub limited: bool,
 }
 impl Picture {
-    fn single(im: RgbaImage, decoder: &'static str) -> Self {
+    pub fn single(im: RgbaImage, decoder: &'static str) -> Self {
         let size = [im.width(), im.height()];
         Self {
             frames: vec![(im, Duration::ZERO)],

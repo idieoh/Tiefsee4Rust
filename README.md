@@ -1,8 +1,20 @@
 ﻿English | [中文](README.zh_TW.md)
 
-**Tiefsee4Rust** · [Native Windows viewer and build instructions (繁體中文)](Docs/zh-TW/rust-viewer.md)
+# Tiefsee4Rust
 
-The default [Rust build](Rust/tools/build.ps1) runs without WebView2 or .NET. The optional compatibility build uses the original interface described below. Feature migration is in progress.
+This development branch ports [Tiefsee4](https://github.com/hbl917070/Tiefsee4) to Rust on Windows x64. It uses a native window with egui, CPU rendering and optional GPU acceleration. The viewer runs without WebView2, .NET, Node.js or a resident process. Feature migration and testing are in progress. No Rust release has been published.
+
+See [native viewer instructions and limitations (繁體中文)](Docs/zh-TW/rust-viewer.md) and [third-party notices](Rust/THIRD-PARTY.md). With a Windows x64 Rust toolchain, PowerShell 7.2 or later and 7-Zip installed, run these commands from the repository root.
+
+~~~powershell
+pwsh -File .\Rust\tools\build.ps1
+.\Rust\dist-native\TiefseeRust.exe
+~~~
+
+Keep the entire `dist-native` directory together. Press O to open a file, G for the gallery or S for language and GPU settings. The upstream sources remain available for reference.
+
+<details>
+<summary>Original Tiefsee4 documentation and downloads for the upstream C# viewer</summary>
 
 <p align="center">
 <img width="120" align="center" src="Assets/tiefseeLogo.png">
@@ -107,3 +119,5 @@ Possible reasons are:
 The Tiefsee4 project is open source under the [MIT license](/LICENSE).<br>
 However, the extensions that are installed separately are not part of the Tiefsee4 project.<br>
 They all have their own licenses!
+
+</details>

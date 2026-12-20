@@ -1,5 +1,6 @@
 //! Virtualized native contact sheet. At most one thumbnail decode is in flight.
 //! After a scroll the next request comes from the new visible range.
+use crate::language::tr;
 use crate::{Msg, decode, ui::Action};
 use egui::{
     Align2, Color32, FontId, Pos2, Rect, ScrollArea, Sense, TextureHandle, Ui, UiBuilder, pos2,
@@ -19,7 +20,9 @@ struct Job {
 #[derive(Default)]
 pub struct Gallery {
     pub visible: bool,
-    list: bool,
+    pub rail: bool,
+    pub list: bool,
+    pub columns: usize,
     descending: bool,
     jump: bool,
     epoch: u64,
@@ -34,6 +37,9 @@ impl Gallery {
         self.epoch += 1;
         self.cache.clear();
         self.wanted = None;
+        self.jump = true;
+    }
+    pub fn focus(&mut self) {
         self.jump = true;
     }
     pub fn toggle(&mut self) {
@@ -54,7 +60,7 @@ impl Gallery {
         proxy: &EventLoopProxy<Msg>,
         album: Option<&std::sync::Arc<crate::archive::Album>>,
     ) {
-        if !self.visible || self.busy {
+        if (!self.visible && !self.rail) || self.busy {
             return;
         }
         let Some(index) = self.wanted.take() else {
@@ -131,72 +137,94 @@ impl Gallery {
         canvas: Rect,
         files: &[PathBuf],
         current: usize,
-        native_only: bool,
     ) -> Option<Action> {
         let mut action = None;
         self.wanted = None;
         let n = files.len();
-        let painter = ui.painter().clone();
-        painter.rect_filled(canvas, 0., Color32::from_rgb(17, 20, 25));
-        let top = canvas.min;
-        painter.text(
-            top + vec2(16., 24.),
-            Align2::LEFT_CENTER,
-            format!("快速瀏覽    {n} 張"),
-            FontId::proportional(16.),
-            ACCENT,
-        );
-        for (offset, text, cmd) in [
-            (
-                362.,
-                if self.descending {
-                    "檔名 ↓"
-                } else {
-                    "檔名 ↑"
-                },
-                Action::GallerySort,
-            ),
-            (
-                274.,
-                if self.list { "縮圖" } else { "清單" },
-                Action::GalleryLayout,
-            ),
-            if native_only {
-                (186., "開啟檔案", Action::Open)
-            } else {
-                (186., "大量瀏覽", Action::Show(crate::companion::Page::Bulk))
-            },
-            (98., "返回", Action::Gallery),
-        ] {
-            if ui
-                .put(
-                    Rect::from_min_size(pos2(canvas.right() - offset, top.y + 8.), vec2(82., 30.)),
-                    egui::Button::new(text).frame_when_inactive(false),
-                )
-                .clicked()
-            {
-                action = Some(cmd)
+        let rail = self.rail && !self.visible;
+        let viewport = if rail {
+            let strip = Rect::from_min_max(canvas.min, pos2(crate::ui::STRIP, canvas.bottom()));
+            ui.painter().rect_filled(strip, 0., crate::ui::PANEL);
+            if files.is_empty() {
+                return None;
             }
-        }
-        let viewport = Rect::from_min_max(top + vec2(12., 48.), canvas.max - vec2(12., 8.));
-        if n == 0 {
+            strip.shrink2(vec2(3., 2.))
+        } else {
+            let painter = ui.painter().clone();
+            painter.rect_filled(canvas, 0., Color32::from_rgb(17, 20, 25));
+            let top = canvas.min;
             painter.text(
-                canvas.center(),
-                Align2::CENTER_CENTER,
-                "請先開啟圖片",
+                top + vec2(16., 24.),
+                Align2::LEFT_CENTER,
+                format!("{}    {n}", tr("快速瀏覽")),
                 FontId::proportional(16.),
-                Color32::LIGHT_GRAY,
+                ACCENT,
             );
-            return action;
-        }
-        let columns = if self.list {
+            for (offset, text, cmd) in [
+                (
+                    362.,
+                    if self.descending {
+                        tr("檔名 ↓")
+                    } else {
+                        tr("檔名 ↑")
+                    },
+                    Action::GallerySort,
+                ),
+                (
+                    274.,
+                    if self.list {
+                        tr("縮圖")
+                    } else {
+                        tr("清單")
+                    },
+                    Action::GalleryLayout,
+                ),
+                (186., tr("開啟檔案"), Action::Open),
+                (98., tr("返回"), Action::Gallery),
+            ] {
+                if ui
+                    .put(
+                        Rect::from_min_size(
+                            pos2(canvas.right() - offset, top.y + 8.),
+                            vec2(82., 30.),
+                        ),
+                        egui::Button::new(text).frame_when_inactive(false),
+                    )
+                    .clicked()
+                {
+                    action = Some(cmd)
+                }
+            }
+            let viewport = Rect::from_min_max(top + vec2(12., 48.), canvas.max - vec2(12., 8.));
+            if n == 0 {
+                painter.text(
+                    canvas.center(),
+                    Align2::CENTER_CENTER,
+                    tr("請先開啟圖片"),
+                    FontId::proportional(16.),
+                    Color32::LIGHT_GRAY,
+                );
+                return action;
+            }
+            viewport
+        };
+        let list = self.list && !rail;
+        let columns = if list || rail {
             1
+        } else if self.columns >= 2 {
+            self.columns.min((viewport.width() / 84.).max(2.) as usize)
         } else {
             ((viewport.width() / 172.) as usize).clamp(2, 12)
         };
-        let stride = if self.list { 68. } else { 174. };
+        let stride = if rail {
+            121.
+        } else if list {
+            68.
+        } else {
+            174.
+        };
         let mut scroll = ScrollArea::vertical()
-            .id_salt("gallery-scroll")
+            .id_salt(("gallery-scroll", rail))
             .auto_shrink([false, false]);
         if std::mem::take(&mut self.jump) {
             let row = self.index(current.min(n - 1), n) / columns;
@@ -208,7 +236,7 @@ impl Gallery {
             ui.set_clip_rect(viewport);
             ui.spacing_mut().item_spacing = vec2(0., 0.);
             scroll.show_rows(ui, stride, n.div_ceil(columns), |ui, rows| {
-                let width = (ui.available_width() - 12.) / columns as f32;
+                let width = (ui.available_width() - if rail { 0. } else { 12. }) / columns as f32;
                 let start = rows.start * columns;
                 let end = (rows.end * columns).min(n);
                 // Drop far-away entries first. Avoid evicting visible thumbnails on large displays.
@@ -248,7 +276,17 @@ impl Gallery {
                         };
                         let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
                         p.rect_filled(rect, 6., bg);
-                        let photo = if self.list {
+                        if rail && i == current {
+                            p.rect_stroke(
+                                rect,
+                                5.,
+                                egui::Stroke::new(2.0_f32, ACCENT),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                        let photo = if rail {
+                            Rect::from_min_max(rect.min + vec2(3., 3.), rect.max - vec2(3., 22.))
+                        } else if list {
                             Rect::from_min_size(rect.min + vec2(6., 4.), vec2(74., 52.))
                         } else {
                             Rect::from_min_max(rect.min + vec2(8., 7.), rect.max - vec2(8., 32.))
@@ -271,14 +309,36 @@ impl Gallery {
                                 p.text(
                                     photo.center(),
                                     Align2::CENTER_CENTER,
-                                    if state.is_none() { "…" } else { "無預覽" },
+                                    if state.is_none() {
+                                        "…"
+                                    } else {
+                                        tr("無預覽")
+                                    },
                                     FontId::proportional(13.),
                                     Color32::GRAY,
                                 );
                             }
                         }
                         let label = file.file_name().unwrap_or_default().to_string_lossy();
-                        let (at, align) = if self.list {
+                        if rail {
+                            p.text(
+                                rect.left_bottom() + vec2(5., -12.),
+                                Align2::LEFT_CENTER,
+                                format!("{}", i + 1),
+                                FontId::proportional(12.),
+                                ACCENT,
+                            );
+                            p.text(
+                                rect.left_bottom()
+                                    + vec2(12. + 7. * (i + 1).to_string().len() as f32, -12.),
+                                Align2::LEFT_CENTER,
+                                label,
+                                FontId::proportional(12.),
+                                Color32::WHITE,
+                            );
+                            continue;
+                        }
+                        let (at, align) = if list {
                             (rect.left_center() + vec2(92., 0.), Align2::LEFT_CENTER)
                         } else {
                             (rect.center_bottom() - vec2(0., 17.), Align2::CENTER_CENTER)
@@ -315,7 +375,7 @@ mod tests {
         };
         let _ = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                gallery.paint(ui, ui.max_rect(), &files, 600, true);
+                gallery.paint(ui, ui.max_rect(), &files, 600);
             });
         });
         assert!((570..=600).contains(&gallery.wanted.unwrap()));
