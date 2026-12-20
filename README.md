@@ -1,5 +1,7 @@
 ﻿English | [中文](README.zh_TW.md)
 
+[Rust viewer prototype for Windows · build and GPU settings (繁體中文)](Docs/zh-TW/rust-viewer.md)
+
 <p align="center">
 <img width="120" align="center" src="Assets/tiefseeLogo.png">
 </p>

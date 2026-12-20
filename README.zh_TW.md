@@ -1,5 +1,7 @@
 ﻿﻿[English](README.md) | 中文
 
+[Windows Rust 看圖原型 · 建置、格式與 GPU 加速設定](Docs/zh-TW/rust-viewer.md)
+
 <p align="center">
 <img width="120" align="center" src="Assets/tiefseeLogo.png">
 </p>
