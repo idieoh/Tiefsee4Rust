@@ -54,6 +54,7 @@ enum Msg {
     Device(u64, wgpu::Instance),
     Ready(u64, Result<Box<Gpu>, String>),
     Loaded(u64, Result<Picture, String>),
+    Original(u64, Result<image::RgbaImage, String>),
     Files(u64, Vec<PathBuf>),
     Detail(u64, Region, Option<image::RgbaImage>),
 }
@@ -61,6 +62,7 @@ enum Work {
     Open(u64, PathBuf, bool),
     Entry(u64, Arc<archive::Album>, usize),
     Crop(u64, PathBuf, Region),
+    Original(u64, PathBuf, decode::Original),
 }
 fn worker(proxy: EventLoopProxy<Msg>) -> mpsc::Sender<Work> {
     let (tx, rx) = mpsc::channel();
@@ -97,7 +99,7 @@ fn worker(proxy: EventLoopProxy<Msg>) -> mpsc::Sender<Work> {
                     let _ = proxy.send_event(Msg::Loaded(n, result));
                 }
                 Work::Open(n, path, scan) => {
-                    let result = std::panic::catch_unwind(|| decode::read(&path))
+                    let result = std::panic::catch_unwind(|| decode::for_view(&path))
                         .map_err(|_| "圖片解碼失敗".to_owned())
                         .and_then(|r| r.map_err(|e| e.to_string()));
                     if proxy.send_event(Msg::Loaded(n, result)).is_err() {
@@ -106,6 +108,10 @@ fn worker(proxy: EventLoopProxy<Msg>) -> mpsc::Sender<Work> {
                     if scan {
                         let _ = proxy.send_event(Msg::Files(n, decode::siblings(&path)));
                     }
+                }
+                Work::Original(n, path, source) => {
+                    let result = source.load(&path).map_err(|e| e.to_string());
+                    let _ = proxy.send_event(Msg::Original(n, result));
                 }
                 Work::Crop(n, path, r) => {
                     let _ = proxy.send_event(Msg::Detail(n, r, decode::crop(&path, r).ok()));
@@ -136,6 +142,7 @@ struct App {
     gpu: Option<Box<Gpu>>,
     cpu_only: bool,
     gpu_started: bool,
+    backend: wgpu::Backends,
     path: Option<PathBuf>,
     files: Vec<PathBuf>,
     album: Option<Arc<archive::Album>>,
@@ -196,6 +203,7 @@ impl App {
             epoch: 0,
             gpu: None,
             gpu_started: false,
+            backend: wgpu::Backends::DX12,
             cpu_only: std::env::var_os("TIEFSEE_CPU").is_some()
                 || (std::env::var_os("TIEFSEE_BENCH").is_none() && !settings::gpu()),
             path: None,
@@ -247,6 +255,7 @@ impl App {
         self.epoch += 1;
         self.gpu = None;
         self.gpu_started = false;
+        self.backend = wgpu::Backends::DX12;
         self.reset_ui();
         self.title();
         self.changed();
@@ -256,8 +265,10 @@ impl App {
             self.gpu_started = true;
             let epoch = self.epoch;
             let proxy = self.proxy.clone();
+            // Do not load two sets of drivers to select one adapter.
+            let backend = self.backend;
             thread::spawn(move || {
-                let result = std::panic::catch_unwind(Gpu::instance);
+                let result = std::panic::catch_unwind(|| Gpu::instance(backend));
                 let _ = proxy.send_event(match result {
                     Ok(i) => Msg::Device(epoch, i),
                     Err(_) => Msg::Ready(epoch, Err("GPU initialization failed".into())),
@@ -411,6 +422,23 @@ impl App {
     }
     fn refine(&mut self) {
         self.idle = None;
+        if let (Some(pic), Some(path)) = (&mut self.picture, &self.path) {
+            let need = pic.needs_original(self.view.zoom, self.view.pixel);
+            if let Some(cache) = &mut pic.preview {
+                if need && cache.full.is_none() && !cache.pending {
+                    cache.pending = self
+                        .worker
+                        .send(Work::Original(
+                            self.generation,
+                            path.clone(),
+                            cache.original,
+                        ))
+                        .is_ok();
+                } else if !need && cache.full.take().is_some() {
+                    self.upload = true;
+                }
+            }
+        }
         if let (Some(pic), Some(path)) = (&self.picture, &self.path)
             && pic.tiled
             && self.view.zoom * pic.size[0] as f32 > pic.frames[0].0.width() as f32
@@ -469,7 +497,7 @@ impl App {
         }
     }
     fn tick(&mut self) {
-        if let Some(p) = &self.picture {
+        if let Some(p) = &mut self.picture {
             self.frame += 1;
             if self.frame == p.frames.len() {
                 self.round += 1;
@@ -480,6 +508,7 @@ impl App {
                     self.frame = 0
                 }
             }
+            p.select_frame(self.frame);
             self.upload = true;
             self.play();
             self.redraw()
@@ -784,7 +813,7 @@ impl App {
         }
         self.start_gpu_for_image();
         let pic = self.picture.as_ref();
-        let img = pic.map(|p| &p.frames[self.frame].0);
+        let img = pic.map(|p| p.original().unwrap_or_else(|| p.frame(self.frame)));
         let animated = pic.is_some_and(|p| p.frames.len() > 1);
         let hq = self.idle.is_none() && (!animated || self.paused);
         let src = self.detail.as_ref().map(|(_, i)| i).or(img);
@@ -826,7 +855,7 @@ impl App {
                 "  ·  預覽"
             } else if self.detail.is_some() {
                 "  ·  局部原圖"
-            } else if p.tiled {
+            } else if p.tiled || (p.preview.is_some() && p.original().is_none()) {
                 "  ·  大圖預覽"
             } else if animated {
                 "  ·  動畫"
@@ -965,14 +994,7 @@ impl App {
                 if let Some(gpu) = &self.gpu {
                     self.log(&format!("GPU readback {:?}", gpu.sample()));
                 } else {
-                    self.log(&format!(
-                        "CPU readback {:?}",
-                        self.software.sample(
-                            size,
-                            size[0] - self.view.screen[0] + self.view.screen[0] / 2,
-                            top + self.view.screen[1] / 2
-                        )
-                    ));
+                    self.log(&format!("CPU readback {:?}", self.software.sample()));
                 }
                 el.exit()
             }
@@ -1101,7 +1123,19 @@ impl ApplicationHandler<Msg> for App {
                 self.reset_ui();
                 self.redraw()
             }
-            Msg::Ready(epoch, Err(e)) if epoch == self.epoch => self.fail_gpu(&e),
+            Msg::Ready(epoch, Err(e)) if epoch == self.epoch => {
+                if self.gpu.is_none()
+                    && self.backend == wgpu::Backends::DX12
+                    && std::env::var_os("TIEFSEE_DX12").is_none()
+                {
+                    self.log(&e);
+                    self.backend = wgpu::Backends::VULKAN;
+                    self.gpu_started = false;
+                    self.start_gpu_for_image();
+                } else {
+                    self.fail_gpu(&e)
+                }
+            }
             Msg::Loaded(n, r) if n == self.generation => match r {
                 Ok(pic) => {
                     if self.benchmark && self.album.is_some() {
@@ -1124,6 +1158,23 @@ impl ApplicationHandler<Msg> for App {
                     self.message = e
                 }
             },
+            Msg::Original(n, result) if n == self.generation => {
+                if let Some(pic) = &mut self.picture {
+                    let need = pic.needs_original(self.view.zoom, self.view.pixel);
+                    if let Some(cache) = &mut pic.preview {
+                        cache.pending = false;
+                        if need {
+                            match result {
+                                Ok(img) => {
+                                    cache.full = Some(img);
+                                    self.upload = true;
+                                }
+                                Err(e) => self.notice = format!("只能顯示預覽 · {e}"),
+                            }
+                        }
+                    }
+                }
+            }
             Msg::Files(n, mut v) if n == self.generation => {
                 self.desk.prefs.sort(&mut v);
                 self.pos = v

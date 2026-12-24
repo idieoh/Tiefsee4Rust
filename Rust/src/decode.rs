@@ -1,8 +1,6 @@
 //! 解碼執行緒。外部工具只從應用程式旁的 codecs 目錄執行。
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use image::{
-    AnimationDecoder, DynamicImage, ImageDecoder, ImageReader, RgbaImage, metadata::LoopCount,
-};
+use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 use std::{
     fs::File,
     io::{BufReader, Read},
@@ -26,7 +24,16 @@ pub fn supported(p: &Path) -> bool {
     let e = ext(p);
     EXT.split_whitespace().any(|x| x == e)
 }
+mod animation;
+use animation::animation;
+mod preview;
+pub use preview::{Original, for_view};
+pub fn has_alpha(img: &RgbaImage) -> bool {
+    img.as_raw().as_chunks::<4>().0.iter().any(|c| c[3] != 255)
+}
 pub struct Picture {
+    pub preview: Option<preview::Preview>,
+    playback: animation::Playback,
     pub frames: Vec<(RgbaImage, Duration)>,
     pub size: [u32; 2],
     pub decoder: &'static str,
@@ -38,6 +45,8 @@ impl Picture {
     pub fn single(im: RgbaImage, decoder: &'static str) -> Self {
         let size = [im.width(), im.height()];
         Self {
+            preview: None,
+            playback: Default::default(),
             frames: vec![(im, Duration::ZERO)],
             size,
             decoder,
@@ -54,37 +63,22 @@ fn check_size(w: u32, h: u32) -> Result<()> {
     );
     Ok(())
 }
-fn animation<'a>(d: impl AnimationDecoder<'a>) -> Result<Picture> {
-    let loops = match d.loop_count() {
-        LoopCount::Finite(n) => Some(n.get()),
-        _ => None,
-    };
-    let mut frames = Vec::new();
-    let mut held = 0;
-    let mut limited = false;
-    for frame in d.into_frames() {
-        let f = frame?;
-        held += f.buffer().len();
-        if held > ANIM_BYTES || frames.len() >= 600 {
-            limited = true;
-            break;
-        }
-        let delay = Duration::from(f.delay()).max(Duration::from_millis(10));
-        frames.push((f.into_buffer(), delay));
+// Reserve the destination once. Expanding RGB backwards avoids holding
+// both a three-channel and a four-channel full-size allocation at once.
+fn rgba(d: impl ImageDecoder) -> Result<RgbaImage> {
+    let (w, h) = d.dimensions();
+    check_size(w, h)?;
+    if d.color_type() != image::ColorType::Rgb8 {
+        return Ok(DynamicImage::from_decoder(d)?.into_rgba8());
     }
-    let first = &frames.first().context("動畫沒有可用影格")?.0;
-    let size = [first.width(), first.height()];
-    if limited {
-        frames.truncate(1);
+    let count = w as usize * h as usize;
+    let mut data = vec![0; count * 4];
+    d.read_image(&mut data[..count * 3])?;
+    for i in (0..count).rev() {
+        let rgb = [data[3 * i], data[3 * i + 1], data[3 * i + 2], 255];
+        data[4 * i..4 * i + 4].copy_from_slice(&rgb);
     }
-    Ok(Picture {
-        size,
-        frames,
-        decoder: "image",
-        loops,
-        tiled: false,
-        limited,
-    })
+    RgbaImage::from_raw(w, h, data).context("RGB 尺寸不符")
 }
 
 fn limits() -> image::Limits {
@@ -133,18 +127,19 @@ pub fn in_memory(bytes: &[u8], preview: bool) -> Result<Picture> {
     let orientation = decoder
         .orientation()
         .unwrap_or(image::metadata::Orientation::NoTransforms);
-    let mut im = DynamicImage::from_decoder(decoder)?;
+    let mut im = DynamicImage::ImageRgba8(rgba(decoder)?);
     im.apply_orientation(orientation);
     if preview {
         im = im.thumbnail(256, 256)
     }
     Ok(Picture::single(im.into_rgba8(), "archive"))
 }
-fn native(p: &Path, e: &str) -> Result<Picture> {
+fn native(p: &Path, e: &str, fit: bool) -> Result<Picture> {
     use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
     let open = || File::open(p).map(BufReader::new);
     let mut rdr = ImageReader::new(open()?).with_guessed_format()?;
     rdr.limits(limits());
+    let format = rdr.format();
     let mut dec = rdr.into_decoder()?;
     let (w, h) = dec.dimensions();
     let orientation = dec
@@ -189,15 +184,58 @@ fn native(p: &Path, e: &str) -> Result<Picture> {
         }
         _ => {}
     }
-    if matches!(e, "jpg" | "jpeg" | "jfif" | "jpe" | "png" | "tif" | "tiff")
-        && dec.icc_profile().ok().flatten().is_some()
+    let managed = matches!(e, "jpg" | "jpeg" | "jfif" | "jpe" | "png" | "tif" | "tiff");
+    let profile = if managed || e == "bmp" {
+        dec.icc_profile()
+    } else {
+        Ok(None)
+    };
+    if managed
+        && matches!(profile, Ok(Some(_)))
         && let Ok(pic) = vips(p, w.max(h))
     {
         return Ok(pic);
     }
-    let mut img = DynamicImage::from_decoder(dec)?;
+    // Give Windows a chance to downscale while decoding. Restrict this
+    // shortcut to matching, unrotated, unprofiled static 8-bit sources.
+    if fit
+        && orientation.to_exif() == 1
+        && preview::eligible(w, h)
+        && matches!(
+            dec.color_type(),
+            image::ColorType::Rgb8 | image::ColorType::Rgba8
+        )
+        && matches!(
+            (e, format),
+            (
+                "jpg" | "jpeg" | "jfif" | "jpe",
+                Some(image::ImageFormat::Jpeg)
+            ) | ("png", Some(image::ImageFormat::Png))
+                | ("bmp", Some(image::ImageFormat::Bmp))
+                | ("tiff" | "tif", Some(image::ImageFormat::Tiff))
+        )
+        && matches!(profile, Ok(None))
+        && let Ok(mut pic) = wic(p, Some((w, h, preview::SIDE)))
+    {
+        pic.size = [w, h];
+        return Ok(pic);
+    }
+    let mut img = DynamicImage::ImageRgba8(rgba(dec)?);
     img.apply_orientation(orientation);
     Ok(Picture::single(img.into_rgba8(), "image"))
+}
+// The PNG reader is generic over Seek, but reads a single PNG sequentially.
+// Reject seeks on a pipe instead of buffering up to 300 MiB to emulate them.
+struct PngPipe<R>(R);
+impl<R: Read> Read for PngPipe<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+impl<R> std::io::Seek for PngPipe<R> {
+    fn seek(&mut self, _: std::io::SeekFrom) -> std::io::Result<u64> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
 }
 fn external(bin: &str, args: &[&str], input: Option<&Path>) -> Result<RgbaImage> {
     let base = std::env::current_exe()?.parent().unwrap().join("codecs");
@@ -206,8 +244,8 @@ fn external(bin: &str, args: &[&str], input: Option<&Path>) -> Result<RgbaImage>
     cmd.current_dir(exe.parent().unwrap())
         .args(args)
         .creation_flags(0x08000000)
-        .env("VIPS_CONCURRENCY", "4")
-        .env("MAGICK_THREAD_LIMIT", "4")
+        .env("VIPS_CONCURRENCY", "2")
+        .env("MAGICK_THREAD_LIMIT", "2")
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     if let Some(path) = input {
@@ -216,21 +254,23 @@ fn external(bin: &str, args: &[&str], input: Option<&Path>) -> Result<RgbaImage>
         cmd.stdin(Stdio::null());
     }
     let mut proc = cmd.spawn().with_context(|| format!("缺少解碼器 {bin}"))?;
-    let mut buf = vec![];
     let mut stream = proc.stdout.take().unwrap().take(300 * 1024 * 1024);
-    let read = stream.read_to_end(&mut buf);
+    let result = (|| -> Result<RgbaImage> {
+        let mut reader = ImageReader::with_format(
+            BufReader::new(PngPipe(&mut stream)),
+            image::ImageFormat::Png,
+        );
+        reader.limits(limits());
+        let im = rgba(reader.into_decoder()?)?;
+        // Consume the PNG trailer before waiting on the producer.
+        std::io::copy(&mut stream, &mut std::io::sink())?;
+        ensure!(stream.limit() != 0, "解碼器輸出過大");
+        Ok(im)
+    })();
     drop(stream);
     let status = proc.wait()?;
-    read?;
-    ensure!(
-        status.success() && !buf.is_empty(),
-        "解碼器無法讀取這張圖片"
-    );
-    let mut reader = ImageReader::with_format(std::io::Cursor::new(buf), image::ImageFormat::Png);
-    reader.limits(limits());
-    let dec = reader.into_decoder()?;
-    check_size(dec.dimensions().0, dec.dimensions().1)?;
-    Ok(DynamicImage::from_decoder(dec)?.into_rgba8())
+    ensure!(status.success(), "解碼器無法讀取這張圖片");
+    result
 }
 const VIPS: &str = "vips-dev-8.19/bin/vips.exe";
 fn vips(p: &Path, side: u32) -> Result<Picture> {
@@ -342,7 +382,7 @@ fn magick(p: &Path, e: &str) -> Result<Picture> {
         || matches!(e, "avifs" | "mng" | "dcm" | "xcf" | "psb" | "psd" | "mpo");
     Ok(pic)
 }
-fn svg(p: &Path) -> Result<Picture> {
+fn svg(p: &Path, side: u32) -> Result<Picture> {
     use resvg::{tiny_skia, usvg};
     ensure!(p.metadata()?.len() < 16 * 1024 * 1024, "SVG 檔案過大");
     let mut opt = usvg::Options::default();
@@ -350,7 +390,7 @@ fn svg(p: &Path) -> Result<Picture> {
     opt.fontdb_mut().load_system_fonts();
     let tree = usvg::Tree::from_data(&std::fs::read(p)?, &opt)?;
     let s = tree.size().to_int_size();
-    let scale = (4096.0 / s.width().max(s.height()) as f32).min(4.);
+    let scale = (side as f32 / s.width().max(s.height()) as f32).min(4.);
     let w = ((s.width() as f32 * scale).round() as u32).max(1);
     let h = ((s.height() as f32 * scale).round() as u32).max(1);
     let mut pix = tiny_skia::Pixmap::new(w, h).context("SVG 尺寸無效")?;
@@ -359,11 +399,16 @@ fn svg(p: &Path) -> Result<Picture> {
         tiny_skia::Transform::from_scale(scale, scale),
         &mut pix.as_mut(),
     );
-    let mut img = RgbaImage::new(w, h);
-    for (px, c) in img.pixels_mut().zip(pix.pixels()) {
-        let t = c.demultiply();
-        px.0 = [t.red(), t.green(), t.blue(), t.alpha()];
+    let mut bytes = pix.take();
+    for c in bytes.as_chunks_mut::<4>().0 {
+        if c[3] != 255 {
+            let t = tiny_skia::PremultipliedColorU8::from_rgba(c[0], c[1], c[2], c[3])
+                .context("SVG 色彩無效")?
+                .demultiply();
+            *c = [t.red(), t.green(), t.blue(), t.alpha()];
+        }
     }
+    let img = RgbaImage::from_raw(w, h, bytes).context("SVG 尺寸不符")?;
     let mut pic = Picture::single(img, "resvg");
     pic.size = [s.width(), s.height()];
     Ok(pic)
@@ -397,7 +442,7 @@ fn embedded_png(p: &Path) -> Result<Picture> {
     pic.limited = true;
     Ok(pic)
 }
-fn wic(p: &Path) -> Result<Picture> {
+fn wic(p: &Path, fit: Option<(u32, u32, u32)>) -> Result<Picture> {
     use windows::{
         Win32::{Foundation::GENERIC_READ, Graphics::Imaging::*, System::Com::*},
         core::PCWSTR,
@@ -421,16 +466,34 @@ fn wic(p: &Path) -> Result<Picture> {
             GENERIC_READ,
             WICDecodeMetadataCacheOnDemand,
         )?;
-        let s = WICConvertBitmapSource(&GUID_WICPixelFormat32bppRGBA, &d.GetFrame(0)?)?;
+        let frame = d.GetFrame(0)?;
         let (mut w, mut h) = (0, 0);
-        s.GetSize(&mut w, &mut h)?;
+        frame.GetSize(&mut w, &mut h)?;
         check_size(w, h)?;
+        let s = if let Some((ew, eh, side)) = fit {
+            ensure!(
+                (ew, eh) == (w, h) && d.GetFrameCount()? == 1,
+                "WIC 尺寸或影格數不符"
+            );
+            (w, h) = preview::target(w, h, side);
+            let scaler = f.CreateBitmapScaler()?;
+            scaler.Initialize(&frame, w, h, WICBitmapInterpolationModeHighQualityCubic)?;
+            WICConvertBitmapSource(&GUID_WICPixelFormat32bppRGBA, &scaler)?
+        } else {
+            WICConvertBitmapSource(&GUID_WICPixelFormat32bppRGBA, &frame)?
+        };
         let mut img = RgbaImage::new(w, h);
         s.CopyPixels(std::ptr::null(), 4 * w, img.as_mut())?;
-        Ok(Picture::single(img, "WIC"))
+        Ok(Picture::single(
+            img,
+            if fit.is_some() { "WIC preview" } else { "WIC" },
+        ))
     }
 }
 pub fn read(path: &Path) -> Result<Picture> {
+    decode_file(path, false)
+}
+fn decode_file(path: &Path, fit: bool) -> Result<Picture> {
     ensure!(
         path.is_file() && supported(path),
         "無法辨識檔案或不支援此副檔名"
@@ -438,9 +501,9 @@ pub fn read(path: &Path) -> Result<Picture> {
     let e = ext(path);
     let e = e.as_str();
     let mut res = match e {
-        "svg" => return svg(path),
+        "svg" => return svg(path, 4096),
         "afphoto" | "afdesign" | "af" | "clip" => return embedded_png(path),
-        "jxr" | "hdp" | "wdp" => return wic(path),
+        "jxr" | "hdp" | "wdp" => return wic(path, None),
         "avif" | "avifs" | "heic" | "heif" | "jxl" | "jp2" | "jpf" | "fits" | "dng" | "cr2"
         | "cr3" | "crw" | "raf" | "mrw" | "nef" | "x3f" | "pef" | "orf" | "rw2" | "arw" | "erf"
         | "sr2" | "srw" | "mef" => vips(path, 8192),
@@ -450,7 +513,7 @@ pub fn read(path: &Path) -> Result<Picture> {
         }),
         "hdr" | "psd" | "psb" | "xcf" | "mng" | "pcx" | "miff" | "xpm" | "sct" | "otb" | "wmf"
         | "pfm" => return magick(path, e),
-        _ => native(path, e),
+        _ => native(path, e, fit),
     };
     res = res.or_else(|err| magick(path, e).map_err(|next| anyhow!("{err} / {next}")));
     if let Ok(pic) = &mut res
@@ -460,10 +523,28 @@ pub fn read(path: &Path) -> Result<Picture> {
     }
     res
 }
-/// The gallery asks libvips for a bounded preview, without decoding an animation into memory.
+/// Avoid large external allocations for BMP and QOI thumbnails. For
+/// other formats prefer bounded previews that don't load entire animations.
 pub fn thumbnail(path: &Path) -> Option<RgbaImage> {
-    let mut pic = match ext(path).as_str() {
-        "svg" | "af" | "afdesign" | "afphoto" | "clip" | "wdp" | "hdp" | "jxr" => read(path),
+    let e = ext(path);
+    if e == "bmp"
+        && let Ok((w, h)) = image::image_dimensions(path)
+        && let Ok(mut pic) = wic(path, Some((w, h, 256)))
+    {
+        return Some(pic.frames.swap_remove(0).0);
+    }
+    if e == "qoi"
+        && let Ok(file) = File::open(path)
+        && let Ok(d) = image::codecs::qoi::QoiDecoder::new(BufReader::new(file))
+        && d.dimensions().0.max(d.dimensions().1) <= 8192
+        && d.total_bytes() <= 48 * 1024 * 1024
+        && let Ok(preview) = rgba(d).and_then(|im| preview::shrink(im, 256))
+    {
+        return Some(preview);
+    }
+    let mut pic = match e.as_str() {
+        "svg" => svg(path, 256),
+        "af" | "afdesign" | "afphoto" | "clip" | "wdp" | "hdp" | "jxr" => read(path),
         _ => vips(path, 256).or_else(|_| {
             let (w, h) = image::image_dimensions(path)?;
             ensure!(u64::from(w) * u64::from(h) <= 8_388_608, "預覽尺寸過大");

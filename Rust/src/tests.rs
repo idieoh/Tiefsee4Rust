@@ -23,10 +23,14 @@ fn animation() {
         "animation-late.apng",
         "animation.webp",
     ] {
-        let p = sample(f);
+        let mut p = sample(f);
         assert_eq!(p.frames.len(), 2);
         assert!(p.frames[0].1 < p.frames[1].1);
-        assert_ne!(p.frames[0].0, p.frames[1].0);
+        let first = p.frame(0).clone();
+        p.select_frame(1);
+        assert_ne!(&first, p.frame(1));
+        p.select_frame(0);
+        assert_eq!(&first, p.frame(0));
     }
 }
 #[test]

@@ -6,12 +6,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn transformed(image: &RgbaImage, v: View) -> RgbaImage {
+fn transformed(image: std::borrow::Cow<'_, RgbaImage>, v: View) -> RgbaImage {
     let mut im = match v.turns % 4 {
-        1 => imageops::rotate90(image),
-        2 => imageops::rotate180(image),
-        3 => imageops::rotate270(image),
-        _ => image.clone(),
+        1 => imageops::rotate90(&*image),
+        2 => imageops::rotate180(&*image),
+        3 => imageops::rotate270(&*image),
+        _ => image.into_owned(),
     };
     if v.flips[0] {
         imageops::flip_horizontal_in_place(&mut im)
@@ -65,7 +65,15 @@ impl App {
     }
     fn current_frame(&self) -> Result<RgbaImage> {
         let pic = self.picture.as_ref().context("請先開啟圖片")?;
-        Ok(transformed(&pic.frames[self.frame].0, self.view))
+        use std::borrow::Cow;
+        let source = if let Some(im) = pic.original() {
+            Cow::Borrowed(im)
+        } else if let Some(cache) = &pic.preview {
+            Cow::Owned(cache.original.load(&self.current_path()?)?)
+        } else {
+            Cow::Borrowed(pic.frame(self.frame))
+        };
+        Ok(transformed(source, self.view))
     }
     fn paste(&mut self) -> Result<()> {
         let mut cb = arboard::Clipboard::new()?;
@@ -341,8 +349,9 @@ impl App {
                 }
             }
             Step(by) => {
-                let n = self.picture.as_ref().context("請先開啟動圖")?.frames.len();
-                self.frame = (self.frame as i32 + by).rem_euclid(n as i32) as usize;
+                let pic = self.picture.as_mut().context("請先開啟動圖")?;
+                self.frame = (self.frame as i32 + by).rem_euclid(pic.frames.len() as i32) as usize;
+                pic.select_frame(self.frame);
                 self.paused = true;
                 self.next = None;
                 self.upload = true;
@@ -391,7 +400,7 @@ mod tests {
         let mut v = View::default();
         v.rotate();
         v.mirror(1);
-        let result = transformed(&im, v);
+        let result = transformed(std::borrow::Cow::Borrowed(&im), v);
         assert_eq!(result.dimensions(), (1, 2));
         assert_eq!(result.get_pixel(0, 1).0, [10, 20, 30, 255]);
     }

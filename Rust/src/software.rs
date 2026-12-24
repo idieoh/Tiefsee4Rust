@@ -20,6 +20,8 @@ pub struct Software {
     backing: Vec<u32>,
     screen: Vec<u32>,
     cached: Option<SceneKey>,
+    center: Option<[u8; 4]>,
+    alpha: Option<bool>,
 }
 pub struct Scene<'a> {
     pub view: View,
@@ -31,14 +33,12 @@ pub struct Scene<'a> {
     pub region: Option<Region>,
 }
 impl Software {
-    pub fn sample(&self, [width, _]: [u32; 2], x: u32, y: u32) -> Option<[u8; 4]> {
-        self.screen.get((y * width + x) as usize).map(|v| {
-            let [_, r, g, b] = v.to_be_bytes();
-            [r, g, b, 255]
-        })
+    pub fn sample(&self) -> Option<[u8; 4]> {
+        self.center
     }
     pub fn invalidate(&mut self) {
-        self.cached = None
+        self.cached = None;
+        self.alpha = None;
     }
     #[cfg(test)]
     pub fn paint(
@@ -67,27 +67,31 @@ impl Software {
             scene.top,
             scene.size,
         );
-        let rows = if let Some(img) = scene.source {
+        // Keep one cached photo and composite the UI into bounded strips.
+        let rows = (128 * 1024 / w.max(1)).clamp(1, 128);
+        if let Some(img) = scene.source {
             if self.cached != Some(key) {
-                self.backing.resize(w as usize * h as usize, 0);
+                let len = w as usize * h as usize;
+                if self.backing.capacity() > len * 2 {
+                    self.backing = Vec::new();
+                }
+                self.backing.resize(len, 0);
                 self.backing
                     .fill(if scene.light { 0xe2e7ed } else { 0x111419 });
-                paint_image(&mut self.backing, &scene, img);
+                let alpha = *self
+                    .alpha
+                    .get_or_insert_with(|| crate::decode::has_alpha(img));
+                paint_image(&mut self.backing, &scene, img, alpha);
                 self.cached = Some(key);
             }
-            self.screen.clone_from(&self.backing);
-            h
         } else {
-            // A window with no picture has no photo to cache. Paint it in
-            // horizontal strips so a 4K desktop doesn't need two 32 MiB frames.
-            self.cached = None;
+            self.invalidate();
             self.backing = Vec::new();
-            let rows = (128 * 1024 / w.max(1)).clamp(1, 128);
-            if self.screen.capacity() > 2 * (128 * 1024) {
-                self.screen = Vec::new();
-            }
-            rows
-        };
+        }
+        self.center = None;
+        let [sw, sh] = scene.view.screen;
+        let cx = w.saturating_sub(sw) + sw / 2;
+        let cy = scene.top + sh / 2;
         for (id, delta) in out.textures_delta.set {
             let egui::ImageData::Color(img) = delta.image;
             if let Some([left, top]) = delta.pos {
@@ -100,15 +104,18 @@ impl Software {
                     }
                 }
             } else {
-                self.atlas.insert(id, (*img).clone());
+                self.atlas.insert(id, std::sync::Arc::unwrap_or_clone(img));
             }
         }
         let dpi = out.pixels_per_point;
         let jobs = ctx.tessellate(out.shapes, dpi);
         for first in (0..h).step_by(rows.max(1) as usize) {
             let end = (first + rows).min(h);
-            if scene.source.is_none() {
-                self.screen.resize((end - first) as usize * w as usize, 0);
+            self.screen.resize((end - first) as usize * w as usize, 0);
+            if scene.source.is_some() {
+                self.screen
+                    .copy_from_slice(&self.backing[(first * w) as usize..(end * w) as usize]);
+            } else {
                 self.screen.fill(0x111419);
             }
             for job in &jobs {
@@ -144,6 +151,10 @@ impl Software {
                     );
                 }
             }
+            if cx < w && (first..end).contains(&cy) {
+                let [_, r, g, b] = self.screen[((cy - first) * w + cx) as usize].to_be_bytes();
+                self.center = Some([r, g, b, 255]);
+            }
             present(first, &self.screen);
         }
         for id in out.textures_delta.free {
@@ -151,7 +162,7 @@ impl Software {
         }
     }
 }
-fn paint_image(buf: &mut [u32], s: &Scene<'_>, im: &RgbaImage) {
+fn paint_image(buf: &mut [u32], s: &Scene<'_>, im: &RgbaImage, alpha: bool) {
     let v = s.view;
     let [w, h] = v.image;
     let r = s.region.unwrap_or(Region { x: 0, y: 0, w, h });
@@ -201,7 +212,8 @@ fn paint_image(buf: &mut [u32], s: &Scene<'_>, im: &RgbaImage) {
             (c * sw - a * sw).max(0.),
             (d * sh - b * sh).max(0.),
         )
-        .resize_alg(alg);
+        .resize_alg(alg)
+        .use_alpha(alpha);
     let Ok(src) = ImageRef::new(im.width(), im.height(), im.as_raw(), PixelType::U8x4) else {
         return;
     };
@@ -351,6 +363,39 @@ mod tests {
         assert!(sw.screen.capacity() <= 128 * 1024);
     }
     #[test]
+    fn loaded_picture_reuses_one_backing_and_bounded_ui_strips() {
+        let ctx = egui::Context::default();
+        let mut sw = Software::default();
+        let photo = RgbaImage::from_pixel(5, 5, image::Rgba([25, 57, 99, 255]));
+        for size in [[1920, 1080], [640, 480]] {
+            let mut view = View::default();
+            view.resize(size);
+            view.reset([5, 5]);
+            let mut count = 0;
+            sw.render(
+                &ctx,
+                ctx.run(Default::default(), |_| {}),
+                Scene {
+                    view,
+                    top: 0,
+                    size,
+                    light: false,
+                    hq: true,
+                    source: Some(&photo),
+                    region: None,
+                },
+                |_, strip| {
+                    assert!(strip.len() <= 128 * 1024);
+                    count += strip.len();
+                },
+            );
+            assert_eq!(count, (size[0] * size[1]) as usize);
+            assert_eq!(sw.sample(), Some([25, 57, 99, 255]));
+            assert!(sw.backing.capacity() <= count * 2);
+            assert!(sw.screen.capacity() <= 256 * 1024);
+        }
+    }
+    #[test]
     fn cpu_rotation() {
         let im = RgbaImage::from_raw(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).unwrap();
         let mut v = View::default();
@@ -370,6 +415,7 @@ mod tests {
                 source: Some(&im),
             },
             &im,
+            false,
         );
         assert!(b[..2].contains(&0xff0000) && b[2..].contains(&0xff));
     }

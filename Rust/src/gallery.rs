@@ -9,7 +9,10 @@ use egui::{
 use std::{collections::HashMap, path::PathBuf, sync::mpsc, thread};
 use winit::event_loop::EventLoopProxy;
 
-const MAX_TEXTURES: usize = 96;
+// Keep all visible thumbnails, but expire offscreen ones earlier in
+// the narrow filmstrip. Each cached 256px square costs up to 256 KiB.
+const GRID_CACHE: usize = 48;
+const RAIL_CACHE: usize = 16;
 const ACCENT: Color32 = Color32::from_rgb(0, 200, 255);
 struct Job {
     epoch: u64,
@@ -240,7 +243,8 @@ impl Gallery {
                 let start = rows.start * columns;
                 let end = (rows.end * columns).min(n);
                 // Drop far-away entries first. Avoid evicting visible thumbnails on large displays.
-                if self.cache.len() >= MAX_TEXTURES {
+                let cap = if rail || list { RAIL_CACHE } else { GRID_CACHE };
+                if self.cache.len() >= cap {
                     let descending = self.descending;
                     self.cache.retain(|&i, _| {
                         i < n && (start..end).contains(&(if descending { n - 1 - i } else { i }))

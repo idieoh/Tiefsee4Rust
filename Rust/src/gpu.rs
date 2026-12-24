@@ -43,16 +43,11 @@ impl Gpu {
         self.device
             .on_uncaptured_error(Box::new(move |err| notify(err.to_string())));
     }
-    pub fn instance() -> Instance {
-        let desc = InstanceDescriptor {
-            backends: if std::env::var_os("TIEFSEE_DX12").is_some() {
-                Backends::DX12
-            } else {
-                Backends::DX12 | Backends::VULKAN
-            },
+    pub fn instance(backend: Backends) -> Instance {
+        Instance::new(&InstanceDescriptor {
+            backends: backend,
             ..Default::default()
-        };
-        Instance::new(&desc)
+        })
     }
     pub async fn new(instance: Instance, surface: Surface<'static>) -> Result<Self> {
         let adapter = instance
@@ -78,6 +73,7 @@ impl Gpu {
         config.present_mode = PresentMode::AutoVsync;
         let (device, queue) = adapter
             .request_device(&DeviceDescriptor {
+                memory_hints: MemoryHints::MemoryUsage,
                 required_limits: Limits::default().using_resolution(adapter.limits()),
                 ..Default::default()
             })
@@ -159,29 +155,41 @@ impl Gpu {
         );
         let levels = w.max(h).ilog2() + 1;
         let tex = self.texture(w, h, levels);
-        let mut buf;
-        let bytes = if img.as_raw().as_chunks::<4>().0.iter().all(|c| c[3] == 255) {
-            img.as_raw()
-        } else {
-            buf = img.as_raw().clone();
-            for c in buf.as_chunks_mut::<4>().0 {
-                let a = c[3] as u16;
-                for x in &mut c[..3] {
-                    *x = ((*x as u16 * a + 127) / 255) as u8
+        // Bound the extra copy for premultiplication, including at 1:1 zoom.
+        let stride = w as usize * 4;
+        let rows = (2 * 1024 * 1024 / stride).max(1);
+        let mut scratch = Vec::new();
+        for (i, strip) in img.as_raw().chunks(stride * rows).enumerate() {
+            let bytes = if strip.as_chunks::<4>().0.iter().all(|c| c[3] == 255) {
+                strip
+            } else {
+                scratch.clear();
+                scratch.extend_from_slice(strip);
+                for c in scratch.as_chunks_mut::<4>().0 {
+                    let a = c[3] as u16;
+                    for x in &mut c[..3] {
+                        *x = ((*x as u16 * a + 127) / 255) as u8
+                    }
                 }
-            }
-            &buf
-        };
-        self.queue.write_texture(
-            tex.as_image_copy(),
-            bytes,
-            TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(w * 4),
-                rows_per_image: None,
-            },
-            tex.size(),
-        );
+                &scratch
+            };
+            let mut target = tex.as_image_copy();
+            target.origin.y = (i * rows) as u32;
+            self.queue.write_texture(
+                target,
+                bytes,
+                TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(w * 4),
+                    rows_per_image: None,
+                },
+                Extent3d {
+                    width: w,
+                    height: (strip.len() / stride) as u32,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
         let mut enc = self.device.create_command_encoder(&Default::default());
         for i in 1..levels {
             let a = level(&tex, i - 1);
