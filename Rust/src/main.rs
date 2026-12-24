@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod archive;
+mod associations;
 mod commands;
 mod controls;
 mod decode;
@@ -1222,6 +1223,10 @@ impl ApplicationHandler<Msg> for App {
                     self.changed()
                 }
                 self.mouse = p;
+            }
+            WindowEvent::Focused(true) if self.desk.tool == Some(desk::Tool::Associations) => {
+                self.desk.associations.refresh();
+                self.redraw();
             }
             WindowEvent::Focused(false) => {
                 self.drag = false;

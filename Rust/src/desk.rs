@@ -19,6 +19,7 @@ use std::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
+    Associations,
     Controls,
     Panels,
     Favorites,
@@ -31,6 +32,8 @@ pub enum Tool {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
+    SetPhotoViewer,
+    RefreshAssociations,
     Paste,
     CopyPath,
     CopyName,
@@ -204,6 +207,7 @@ impl Prefs {
     }
 }
 pub struct Desk {
+    pub associations: crate::associations::Status,
     pub tool: Option<Tool>,
     pub doc: Option<document::Document>,
     pub video: Option<video::Player>,
@@ -219,6 +223,7 @@ pub struct Desk {
 impl Default for Desk {
     fn default() -> Self {
         Self {
+            associations: Default::default(),
             prefs: if std::env::var_os("TIEFSEE_BENCH").is_some() {
                 Prefs::default()
             } else {
@@ -256,6 +261,10 @@ impl Desk {
             .to_string_lossy()
             .into_owned();
         self.filter.clear();
+        if self.tool == Some(Tool::Associations) {
+            self.associations.error = None;
+            self.associations.refresh();
+        }
         if self.tool == Some(Tool::Panels) {
             self.folders.clear();
             if let Some(dir) = path.and_then(Path::parent) {
@@ -359,6 +368,7 @@ impl Workspace<'_> {
         if let Some(tool) = d.tool {
             use Tool::*;
             let (title, width) = match tool {
+                Associations => (tr("關聯圖片副檔名"), 415.),
                 Controls => (tr("工具列與快捷鍵"), 415.),
                 Panels => (tr("檔案與資料夾"), 388.),
                 Favorites => (tr("收藏"), 405.),
@@ -404,6 +414,7 @@ impl Workspace<'_> {
         let d = &mut self.desk;
         let mut a = None;
         match tool {
+            Associations => return d.associations.paint(ui).map(Action::Run),
             Controls => return d.prefs.controls.paint(ui),
             Panels => {
                 ui.add(

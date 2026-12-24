@@ -149,3 +149,19 @@ O  開啟檔案       ←  →  切換檔案	O  Open     ← →  Browse	O  打�
 工具列與快捷鍵	Toolbar and shortcuts	工具栏与快捷键	ツールバーとキー	Панель и горячие клавиши
 在地圖顯示	Show on map	在地图上显示	地図で表示	На карте
 開啟圖片時啟用 GPU	GPU starts when an image opens	打开图片时启用 GPU	画像を開くと GPU が起動します	ГП включится при открытии фото
+關聯圖片副檔名	Image file associations	关联图片扩展名	画像の関連付け	Связи файлов изображений
+設為預設相片檢視器	Set as default photo viewer	设为默认照片查看器	既定の画像ビューアーに設定	Использовать для фото по умолчанию
+管理預設應用程式	Manage default apps	管理默认应用	既定のアプリを管理	Приложения по умолчанию
+登錄目前的程式並開啟 Windows 設定	Register this copy and open Windows Settings	注册当前程序并打开 Windows 设置	このアプリを登録して Windows の設定を開く	Зарегистрировать эту копию и открыть параметры Windows
+在 Windows 中選取 Tiefsee4Rust，再指定要關聯的圖片格式。	Select Tiefsee4Rust in Windows and choose the image formats to open with it.	在 Windows 中选择 Tiefsee4Rust，再指定要关联的图片格式。	Windows で Tiefsee4Rust を選び、関連付ける画像形式を指定します。	Выберите Tiefsee4Rust в Windows и укажите нужные форматы изображений.
+在 Windows「相片檢視器」下點選目前的程式或「＋」，選擇 Tiefsee4Rust。	Under Photo viewer in Windows, click the current app or + and select Tiefsee4Rust.	在 Windows「照片查看器」下点击当前应用或「＋」，选择 Tiefsee4Rust。	Windows の「フォト ビューアー」で現在のアプリまたは「＋」をクリックし、Tiefsee4Rust を選択します。	В разделе «Просмотр фотографий» нажмите на текущее приложение или «+» и выберите Tiefsee4Rust.
+已設為預設	Default for	已设为默认	既定の形式	По умолчанию
+重新整理	Refresh	刷新	更新	Обновить
+目前的程式	This copy of Tiefsee4Rust	当前程序	このアプリ	Эта копия Tiefsee4Rust
+其他程式	Other apps	其他程序	ほかのアプリ	Другие приложения
+未指定或無法確認	Unassigned or unknown	未指定或无法确认	未設定または不明	Не назначено или неизвестно
+只登錄目前的使用者。可在 Windows 設定中改回原來的程式。	Only your account is affected. Restore your previous viewer in Windows Settings.	仅为当前用户注册。可在 Windows 设置中改回原来的程序。	現在のユーザーのみ対象です。Windows の設定で元のアプリに戻せます。	Только для текущего пользователя. Прежнюю программу можно вернуть в параметрах Windows.
+請將程式放在本機資料夾	Move the viewer to a local folder.	请将程序放在本地文件夹	ローカルフォルダーに移動してください	Переместите программу в локальную папку
+無法登錄相片檢視器	Could not register the photo viewer	无法注册照片查看器	ビューアーを登録できませんでした	Не удалось зарегистрировать приложение
+已有其他程式使用此登錄項目	Registration belongs to another app	该注册项已被其他程序使用	ほかのアプリが登録済みです	Регистрация принадлежит другому приложению
+請手動開啟 Windows 設定中的預設應用程式	Open Default apps in Windows Settings manually.	请手动打开 Windows 设置中的默认应用	Windows の設定で既定のアプリを開いてください	Откройте приложения по умолчанию в параметрах Windows вручную.

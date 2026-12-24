@@ -193,6 +193,8 @@ impl App {
         use Command::*;
         let w = self.window.as_ref().unwrap().clone();
         match cmd {
+            SetPhotoViewer => self.desk.associations.configure(&w),
+            RefreshAssociations => self.desk.associations.refresh(),
             Language(i) => {
                 crate::language::set(i);
                 self.desk.prefs.language = i;

@@ -1,6 +1,6 @@
 [package]
 name = "tiefsee-rust"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2-dev"
 edition = "2024"
 publish = false
 license = "MIT"
@@ -31,7 +31,7 @@ natord = "1"
 fast_image_resize = { version = "5.3", features = ["only_u8x4"] }
 memmap2 = "0.9"
 windows-core = "0.58"
-windows = { version = "0.58", features = ["implement","Win32_System_Memory","Win32_System_DataExchange","Win32_System_SystemServices","Win32_Graphics_Gdi","Win32_System_Com_StructuredStorage","Win32_Foundation","Win32_System_Com","Win32_Graphics_Imaging","Data_Pdf","Storage","Storage_Streams","Foundation","Win32_System_WinRT","Win32_Media_MediaFoundation","Win32_UI_WindowsAndMessaging","Win32_System_LibraryLoader","Win32_UI_Shell","Win32_UI_Shell_Common","Win32_System_Ole","Win32_System_Variant","Win32_UI_Input_KeyboardAndMouse","Win32_Networking_WinHttp"] }
+windows = { version = "0.58", features = ["implement","Win32_System_Memory","Win32_System_DataExchange","Win32_System_SystemServices","Win32_Graphics_Gdi","Win32_System_Registry","Win32_System_Com_StructuredStorage","Win32_Foundation","Win32_System_Com","Win32_Graphics_Imaging","Data_Pdf","Storage","Storage_Streams","Foundation","Win32_System_WinRT","Win32_Media_MediaFoundation","Win32_UI_WindowsAndMessaging","Win32_System_LibraryLoader","Win32_UI_Shell","Win32_UI_Shell_Common","Win32_System_Ole","Win32_System_Variant","Win32_UI_Input_KeyboardAndMouse","Win32_Networking_WinHttp"] }
 
 [dev-dependencies]
 # The WebView2 isolation runner is never linked into the viewer.

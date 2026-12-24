@@ -187,7 +187,24 @@ fn map_url(coords: &str) -> anyhow::Result<String> {
         "https://www.openstreetmap.org/?mlat={lat:.6}&mlon={lon:.6}#map=15/{lat:.6}/{lon:.6}"
     ))
 }
+pub fn default_apps(w: &Window, targeted: bool) -> anyhow::Result<()> {
+    if targeted && open_uri(w, "ms-settings:defaultapps?registeredAppUser=Tiefsee4Rust") {
+        return Ok(());
+    }
+    anyhow::ensure!(
+        open_uri(w, "ms-settings:defaultapps"),
+        "{}",
+        crate::language::tr("請手動開啟 Windows 設定中的預設應用程式")
+    );
+    Ok(())
+}
+
 fn open_https(w: &Window, url: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(open_uri(w, url), "無法啟動預設瀏覽器");
+    Ok(())
+}
+
+fn open_uri(w: &Window, url: &str) -> bool {
     use windows::{
         Win32::{
             Foundation::HWND,
@@ -205,8 +222,7 @@ fn open_https(w: &Window, url: &str) -> anyhow::Result<()> {
             SW_SHOWNORMAL,
         )
     };
-    anyhow::ensure!(result.0 as isize > 32, "無法啟動預設瀏覽器");
-    Ok(())
+    result.0 as isize > 32
 }
 
 pub fn drag_file(w: &Window, path: &std::path::Path) -> anyhow::Result<()> {

@@ -637,23 +637,30 @@ impl Panel<'_> {
                     if toggle.clicked() {
                         action = Some(ToggleGpu)
                     }
-                    if button(
-                        ui,
-                        Rect::from_min_size(at(16., 173.), vec2(318., 33.)),
-                        tr("檢視與自動播放"),
-                        false,
-                        tr("背景、像素模式、縮圖與投影片"),
-                    ) {
-                        action = Some(Tool(T::Layout))
-                    }
-                    if button(
-                        ui,
-                        Rect::from_min_size(at(16., 210.), vec2(318., 33.)),
-                        tr("工具列與快捷鍵"),
-                        false,
-                        tr("快捷鍵與滑鼠"),
-                    ) {
-                        action = Some(Tool(T::Controls))
+                    for (y, label, tip, tool) in [
+                        (
+                            146.,
+                            "檢視與自動播放",
+                            "背景、像素模式、縮圖與投影片",
+                            T::Layout,
+                        ),
+                        (181., "工具列與快捷鍵", "快捷鍵與滑鼠", T::Controls),
+                        (
+                            216.,
+                            "關聯圖片副檔名",
+                            "設為預設相片檢視器",
+                            T::Associations,
+                        ),
+                    ] {
+                        if button(
+                            ui,
+                            Rect::from_min_size(at(16., y), vec2(318., 32.)),
+                            tr(label),
+                            false,
+                            tr(tip),
+                        ) {
+                            action = Some(Tool(tool))
+                        }
                     }
                     let language = crate::language::index();
                     txt(
@@ -686,10 +693,10 @@ impl Panel<'_> {
                     } else {
                         tr("已開啟，使用 GPU 繪圖和縮放")
                     };
-                    txt(ui, at(20., 120.), Align2::LEFT_CENTER, desc, 14., MUTED);
+                    txt(ui, at(20., 111.), Align2::LEFT_CENTER, desc, 14., MUTED);
                     txt(
                         ui,
-                        at(20., 146.),
+                        at(20., 131.),
                         Align2::LEFT_CENTER,
                         tr(self.note),
                         13.,

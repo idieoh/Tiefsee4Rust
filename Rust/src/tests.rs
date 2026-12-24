@@ -139,6 +139,11 @@ fn software_settings_and_toggle() {
         for (pos, opened, action) in [
             (pos2(1032., 26.), false, Action::Settings),
             (pos2(1052., 147.), true, Action::ToggleGpu),
+            (
+                pos2(925., 296.),
+                true,
+                Action::Tool(desk::Tool::Associations),
+            ),
         ] {
             frame(pos, None, opened, cpu, software);
             frame(pos, Some(true), opened, cpu, software);
@@ -154,6 +159,7 @@ fn native_toolbar_panels_and_strip() {
     let mut gallery = gallery::Gallery::default();
     let mut sw = software::Software::default();
     let mut d = Desk::default();
+    d.associations = associations::Status::example();
     d.group = "我的最愛".into();
     d.prefs = Default::default();
     gallery.rail = true;
@@ -285,12 +291,25 @@ fn native_toolbar_panels_and_strip() {
             "missed {pos:?}"
         );
     }
+    for (pos, cmd) in [
+        (pos2(190., 173.), desk::Command::SetPhotoViewer),
+        (pos2(385., 229.), desk::Command::RefreshAssociations),
+    ] {
+        let tool = Some(desk::Tool::Associations);
+        frame(pos, None, false, tool, "");
+        frame(pos, Some(true), false, tool, "");
+        assert_eq!(
+            frame(pos, Some(false), false, tool, ""),
+            Some(Action::Run(cmd))
+        );
+    }
     let away = pos2(1050., 620.);
     frame(away, None, false, None, "native-toolbar.png");
     frame(away, None, true, None, "native-menu.png");
     for tool in [
         desk::Tool::Controls,
         desk::Tool::Layout,
+        desk::Tool::Associations,
         desk::Tool::Files,
         desk::Tool::Panels,
         desk::Tool::Copy,

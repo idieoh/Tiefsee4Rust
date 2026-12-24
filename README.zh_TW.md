@@ -6,7 +6,7 @@
 
 [下載 Windows x64 Alpha 預發行版](https://github.com/idieoh/Tiefsee4Rust/releases/tag/v0.1.0-alpha.1)。完整解壓縮後執行 `TiefseeRust.exe`。如需大型圖片預覽或額外格式，請參閱包內的 `START-HERE.txt`。
 
-想用 Rust 版開啟圖片，請參閱 [將 Tiefsee4Rust 設為 Windows 預設相片檢視器](Docs/zh-TW/rust-viewer.md#將-tiefsee4rust-設為-windows-預設相片檢視器)。
+開發版可按 **S → 關聯圖片副檔名 → 設為預設相片檢視器**，再到 Windows 確認。Alpha 1 使用另附的登錄工具。請參閱 [將 Tiefsee4Rust 設為 Windows 預設相片檢視器](Docs/zh-TW/rust-viewer.md#將-tiefsee4rust-設為-windows-預設相片檢視器)。
 
 請先閱讀 [操作、格式、建置與移植進度](Docs/zh-TW/rust-viewer.md)。在 Windows x64 準備 Rust、PowerShell 7.2 以上及 7-Zip 後，於儲存庫根目錄執行下列命令。
 

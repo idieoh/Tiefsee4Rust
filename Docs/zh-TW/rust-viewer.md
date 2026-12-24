@@ -14,6 +14,17 @@ pwsh.exe -NoProfile -File .\Install-Codecs.ps1
 
 ## 將 Tiefsee4Rust 設為 Windows 預設相片檢視器
 
+### 從原生檢視器設定（0.1.0-alpha.2-dev 起）
+
+1. 先將程式放在固定的本機資料夾。按 **S** → **關聯圖片副檔名**，可查看目前由這份執行檔開啟的格式。單純查看不會變更系統。
+2. 按 **設為預設相片檢視器**。程式會把目前執行檔登錄為這個 Windows 帳戶的圖片檢視器候選項目，然後開啟「預設應用程式」。不需 PowerShell、管理員權限或常駐程式。
+3. **Windows 10** 在「相片檢視器」下點「＋」或目前的程式，選 **Tiefsee4Rust**。**Windows 11** 在支援的版本會直接開啟應用程式的設定頁，其他版本請搜尋 **Tiefsee4Rust**，再按副檔名指定預設程式。
+4. 切回 Tiefsee4Rust，面板會重新查詢 Windows 實際選用的執行檔。可按 **重新整理** 再確認。只有完整路徑符合這份執行檔的格式才會列入已設為預設的數量。取消系統選擇時，既有預設仍然有效。若 11 種格式都由目前的程式開啟，按鈕會顯示 **管理預設應用程式**。
+
+[Windows 規定預設程式須透過系統介面選擇](https://learn.microsoft.com/windows/apps/develop/windows-integration/default-apps-platform)。若要還原，請在同一個設定頁面選回原本的檢視器。若電腦上有多份 Tiefsee4Rust，請從要長期保留的資料夾執行登錄，同一帳戶會共用這個候選項目。
+
+### 已發布的 Alpha 1 或手動登錄
+
 若清單裡已有 **Tiefsee4Rust**，直接從第 2 步開始。「Tiefsee」是原版，兩者可以並存。
 
 1. **加入候選清單**。將整個程式資料夾放在長期使用的位置。[登錄工具 register-photo-viewer.ps1](../../Rust/tools/register-photo-viewer.ps1) 另附於開發分支，Alpha 1 ZIP 未包含此工具。從 GitHub 的檔案頁下載原始檔，存到 `TiefseeRust.exe` 旁。在該資料夾開啟 PowerShell 7，檢閱後執行以下命令。
@@ -27,11 +38,11 @@ pwsh.exe -NoProfile -File .\Install-Codecs.ps1
    - **Windows 11** 在應用程式清單搜尋 **Tiefsee4Rust**，按需要將 `.jpg`、`.jpeg`、`.png` 等類型設為此程式。
 3. **驗證**。在檔案總管分別雙擊一張 JPG 和一張 PNG。若只有部分格式用 Rust 版開啟，請在「預設應用程式」依副檔名逐一確認。也可在圖片上按右鍵，選「開啟檔案」→「選擇其他應用程式」，指定 `TiefseeRust.exe` 並選擇一律使用。
 
-工具只針對目前使用者登錄 `.jpg`、`.jpeg`、`.jpe`、`.jfif`、`.png`、`.apng`、`.bmp`、`.gif`、`.tif`、`.tiff`、`.webp`。不需要系統管理員權限，不改寫 Windows 的預設選擇。若已安裝額外解碼器，可另依需要為 HEIC、JXL 等格式指定同一個執行檔。`Install-Codecs.ps1` 只負責下載解碼器。
+內建功能和腳本都只針對目前使用者登錄 `.jpg`、`.jpeg`、`.jpe`、`.jfif`、`.png`、`.apng`、`.bmp`、`.gif`、`.tif`、`.tiff`、`.webp`。不需要系統管理員權限，不改寫 Windows 的預設選擇。若已安裝額外解碼器，可另依需要為 HEIC、JXL 等格式指定同一個執行檔。`Install-Codecs.ps1` 只負責下載解碼器。
 
-**更新或搬移**時，先把程式與 `codecs`、`licenses` 保存在一起。若執行檔路徑有變，請在新位置重新執行登錄工具。先前若曾用「選擇其他應用程式」直接指定舊 EXE，請在 Windows 中重新為該類型選取 **Tiefsee4Rust**，再確認實際開啟的程式路徑。
+**更新或搬移**時，先把程式與 `codecs`、`licenses` 保存在一起。若執行檔路徑有變，請在新位置透過設定面板或腳本重新登錄。先前若曾用「選擇其他應用程式」直接指定舊 EXE，請在 Windows 中重新為該類型選取 **Tiefsee4Rust**，再確認實際開啟的程式路徑。
 
-**還原**時，先回到同一個設定頁面，把相片檢視器及個別檔案類型選回原先使用的程式。若還想移除這個工具登錄的候選項目，在腳本所在的資料夾執行下列命令。程式與圖片會保留。
+**還原**時，先回到同一個設定頁面，把相片檢視器及個別檔案類型選回原先使用的程式。若還想移除內建功能或腳本登錄的候選項目，在腳本所在的資料夾執行下列命令。程式與圖片會保留。
 
 ~~~powershell
 pwsh.exe -NoProfile -File .\register-photo-viewer.ps1 -Unregister
@@ -135,6 +146,8 @@ powershell.exe -NoProfile -File .\Rust\tools\test-idle.ps1 -Cpu
 - 尚未完整移植的部分包含原版外掛、完整外觀與任意組合鍵自訂、部分瀏覽器專用拖放格式、完整 AI 工作流程與內嵌地圖、所有檔案操作的復原、Office 版面、線上搜圖的直接上傳流程。Alpha 仍在測試中。
 
 ### 驗證範圍
+
+- 內建相片檢視器登錄測試使用隨機命名的獨立測試機碼，不開啟 Windows 設定。在 `Rust` 目錄執行 `cargo test --release --locked --bin tiefsee-rust -- --ignored --exact associations::tests::isolated_registration`。一般測試會驗證面板按鈕、不同安裝路徑的辨識和腳本的格式清單。
 
 - 原生 Rust 測試涵蓋 4K 空白畫面分段繪製、便攜設定、模擬拖放、圖示按鈕、縮圖列點選、雙色 GPU 開關、五種語系的標籤、工具列重排、快捷鍵對應、跨視窗收藏合併、座標檢查、文字存檔衝突、重新命名碰撞、AI 參數、頁面及縮圖。Microsoft Fluent 圖示授權與 Rust 相依套件授權隨程式附上。
 - `test-native.ps1 -Gui` 包含 Markdown 視窗及 CPU 和 GPU 的 PDF、PNG 畫面讀回檢查。額外指定 `-VideoSample <本機無聲 MP4>` 可驗證影片解析度及播放進度。該測試不檢查影片逐幀色彩或音訊品質。
